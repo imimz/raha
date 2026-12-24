@@ -1,0 +1,893 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const { call } = window.raha;
+
+let S = null;             // last snapshot from the main process
+let page = 'home';
+let conns = null;
+let ips = { tunnel: null, direct: null };
+let scan = null;
+const newCore = {};
+let appList = null;
+const ui = { search: '', appSearch: '', connSearch: '', sort: false, all: new Set(), busy: new Set(), draft: '', tab: 'servers', closed: new Set() };
+const history = Array.from({ length: 60 }, () => [0, 0]);
+
+// ---------- helpers ----------
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat(3).filter((x) => x !== null && x !== undefined && x !== false));
+  return el;
+}
+const ICONS = {
+  home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', proxy: 'M4 12h5M15 5h5M15 12h5M15 19h5M9 12h6M9 12l6-7M9 12l6 7', servers: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01', apps: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  rules: 'M6 3v6a4 4 0 004 4h8M14 9l4 4-4 4M6 13v8', dns: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', warp: 'M7 18a5 5 0 01-.5-10A6 6 0 0118 9.5a4.3 4.3 0 010 8.5z',
+  conns: 'M4 8h14l-4-4M20 16H6l4 4', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6', logs: 'M5 4h14v16H5zM8 9h8M8 13h8M8 17h5',
+  power: 'M12 3v9M6.5 7a8 8 0 1011 0', wait: 'M12 3a9 9 0 019 9', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', edit: 'M4 20l1-4L16 5l3 3L8 19z',
+  refresh: 'M20 11a8 8 0 10-2 6M20 4v7h-7', close: 'M6 6l12 12M18 6L6 18', bolt: 'M13 3L5 14h6l-1 7 8-11h-6z', plus: 'M12 5v14M5 12h14', next: 'M14 6l-6 6 6 6', folder: 'M3 6h6l2 3h10v10H3z', net: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18',
+  sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4', moon: 'M20 14.5A8.5 8.5 0 119.5 4 7 7 0 0020 14.5z', screen: 'M3 4h18v12H3zM8 20h8M12 16v4',
+  check: 'M5 12.5l4.5 4.5L19 7.5', search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4', gauge: 'M4.6 18a9 9 0 1114.8 0M12 14l4-5', sort: 'M4 6h16M4 12h11M4 18h6', paste: 'M9 3h6v4H9zM9 5H6v16h12V5h-3M9 12h6M9 16h4', file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h4',
+  link: 'M10 14a4 4 0 005.7 0l3-3A4 4 0 0013 5.3l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1', bring: 'M12 3v11M8 10l4 4 4-4M4 17v4h16v-4', save: 'M12 3v11M8 10l4 4 4-4M4 17v4h16v-4', undo: 'M8 4L4 8l4 4M4 8h10a6 6 0 010 12H8', load: 'M5 20v-9M12 20V4M19 20v-6', shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.500-1-8-4-8-9V6z', pin: 'M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11zM12 8a2 2 0 100 4 2 2 0 000-4z',
+  down: 'M6 9l6 6 6-6', warn: 'M12 4L2.500 20h19zM12 10v4M12 17h.01', send: 'M21 4L3 11l6 2.500L11 20l3.500-4.500L18 18z', broom: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11l4 5M14 11l-4 5', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 017 0v3', key: 'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8-8M16 7l3 3',
+};
+function icon(name) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', ICONS[name]); s.append(p);
+  return s;
+}
+const fa = (n) => Number(n).toLocaleString('fa-IR');
+const ltr = (t) => h('span', { class: 'ltr' }, t);
+function size(n, per = '') {
+  const u = ['بایت', 'کیلوبایت', 'مگابایت', 'گیگابایت', 'ترابایت'];
+  let i = 0;
+  while (n >= 1024 && i < 4) { n /= 1024; i++; }
+  return `${n.toLocaleString('fa-IR', { maximumFractionDigits: n < 10 && i > 1 ? 1 : 0 })} ${u[i]}${per}`;
+}
+function clock(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const p = (x) => String(x).padStart(2, '0');
+  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(p).join(':').replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
+}
+function ago(t) {
+  if (!t) return 'هنوز به‌روز نشده';
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? 'همین حالا' : m < 60 ? `${fa(m)} دقیقه پیش` : m < 1440 ? `${fa(Math.round(m / 60))} ساعت پیش` : `${fa(Math.round(m / 1440))} روز پیش`;
+}
+const country = (c) => { try { return new Intl.DisplayNames('fa', { type: 'region' }).of(c); } catch { return c || ''; } };
+
+let toastTimer;
+function toast(text, err) {
+  const t = $('toast');
+  t.textContent = text;
+  t.className = err ? 'err' : '';
+  t.hidePopover(); t.showPopover();
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.hidePopover(), err ? 6000 : 2600);
+}
+/** Runs one action at a time per key, shows its failure, and re-renders around it. */
+async function act(key, fn, done) {
+  if (ui.busy.has(key)) return undefined;
+  ui.busy.add(key); render();
+  try {
+    const r = await fn();
+    if (done) toast(typeof done === 'function' ? done(r) : done);
+    return r;
+  } catch (e) { toast(e.message, true); return undefined; } finally { ui.busy.delete(key); render(); }
+}
+const set = (patch) => act(`set${Object.keys(patch)}`, () => call('settings', patch));
+
+function ask({ title, text, value, ok = 'باشه', danger }) {
+  return new Promise((resolve) => {
+    const d = $('dlg');
+    const input = value !== undefined ? h('input', { type: 'text', value, id: 'dlgInput' }) : null;
+    const form = h('form', { method: 'dialog' }, h('h2', null, title), text && h('p', { class: 'dim' }, text), input,
+      h('div', { class: 'row end' }, h('button', { class: 'btn', value: '' }, 'انصراف'), h('button', { class: `btn ${danger ? 'bad' : 'main'}`, value: 'ok' }, ok)));
+    // Enter must confirm, and a form submits through its first button.
+    form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && input) { e.preventDefault(); d.close('ok'); } });
+    d.replaceChildren(form);
+    d.className = '';
+    d.returnValue = '';
+    d.onclose = () => resolve(d.returnValue === 'ok' ? (input ? input.value : true) : null);
+    d.showModal();
+    input?.select();
+  });
+}
+const iconBtn = (name, label, onclick, extra) => h('button', { class: 'icon', title: label, 'aria-label': label, onclick, ...extra }, icon(name));
+function explain(title, body) {
+  const d = $('dlg');
+  d.className = 'wide';
+  d.onclose = null;
+  d.replaceChildren(h('h2', null, title), h('div', { class: 'explain', tabIndex: -1 }, body()), h('div', { class: 'row end' }, h('button', { class: 'btn main', onclick: () => d.close() }, 'فهمیدم')));
+  d.showModal();
+}
+/** The "!" beside a title. @param {() => Node[]} body made anew each time it opens */
+const info = (title, body) => h('button', { class: 'info', type: 'button', title: 'این چیست؟', 'aria-label': `توضیح ${title}`, onclick: () => explain(title, body) }, '!');
+/** A button with a picture. @param {object} [o] { kind: 'main'|'bad'|'small', busy: key in ui.busy, busyText, ...props } */
+function btn(name, label, onclick, { kind = '', busy, busyText, disabled, ...props } = {}) {
+  const working = busy && ui.busy.has(busy);
+  return h('button', { class: `btn ${kind} ${working ? 'spin' : ''}`, type: 'button', disabled: disabled || working, onclick, ...props }, icon(working ? 'wait' : name), working && busyText ? busyText : label);
+}
+const title = (name, text, ...more) => h('div', { class: 'title' }, icon(name), h('h2', null, text), ...more);
+const steps = (...l) => h('ol', null, l.map((x) => h('li', null, x)));
+const terms = (...l) => h('dl', null, l.map(([a, b]) => h('div', null, h('dt', null, a), h('dd', null, b))));
+const para = (x) => h('p', null, x);
+const head = (title, text, body) => h('div', { class: 'head' }, h('div', { class: 'row' }, h('h1', null, title), body && info(title, body)), text && h('p', { class: 'dim' }, text));
+
+function toggle(key, title, text) {
+  const id = `set-${key}`;
+  return h('div', { class: 'set' }, h('label', { class: 'txt', htmlFor: id }, title, text && h('div', { class: 'sub' }, text)),
+    h('input', { type: 'checkbox', class: 'sw', id, checked: S.settings[key], onchange: (e) => set({ [key]: e.target.checked }) }));
+}
+function choose(key, title, text, options) {
+  const id = `set-${key}`;
+  const sel = h('select', { id, onchange: (e) => set({ [key]: typeof S.settings[key] === 'number' ? Number(e.target.value) : e.target.value }) }, options.map(([v, l]) => h('option', { value: v }, l)));
+  sel.value = String(S.settings[key]);
+  return h('div', { class: 'set' }, h('label', { class: 'txt', htmlFor: id }, title, text && h('div', { class: 'sub' }, text)), h('div', { class: 'ctl' }, sel));
+}
+function field(key, title, text, placeholder = '') {
+  const id = `set-${key}`;
+  const num = typeof S.settings[key] === 'number';
+  return h('div', { class: 'set' }, h('label', { class: 'txt', htmlFor: id }, title, text && h('div', { class: 'sub' }, text)),
+    h('div', { class: 'ctl' }, h('input', { type: num ? 'number' : 'text', id, dir: 'ltr', placeholder, value: S.settings[key], onchange: (e) => set({ [key]: num ? Number(e.target.value) : e.target.value.trim() }) })));
+}
+/** Icons are kept, so that redrawing a page neither asks for them again nor makes them blink. */
+const iconSrc = new Map();
+const seen = new IntersectionObserver((list) => {
+  for (const { isIntersecting, target } of list) {
+    if (!isIntersecting) continue;
+    seen.unobserve(target);
+    const p = target.dataset.path;
+    call('icon', p).catch(() => '').then((src) => { iconSrc.set(p, src); if (src) target.replaceWith(h('img', { src, alt: '' })); });
+  }
+});
+const appIcon = (p) => {
+  if (S.playGames && p.toLowerCase() === S.playGames.toLowerCase()) p += '\\current\\client\\client.exe';
+  if (iconSrc.get(p)) return h('img', { src: iconSrc.get(p), alt: '' });
+  const exe = /\.exe$/i.test(p);
+  const slot = h('span', { class: 'noimg' }, icon(exe ? 'apps' : 'folder'));
+  if (exe && !iconSrc.has(p)) { slot.dataset.path = p; seen.observe(slot); }
+  return slot;
+};
+
+// ---------- home ----------
+const MODES = [
+  ['tun', 'تونل', 'همه‌ی برنامه‌ها و بازی‌ها', 'shield'], ['proxy', 'پروکسی سیستم', 'مرورگر و برنامه‌های سازگار', 'net'], ['dns', 'فقط DNS', 'بدون سرور، برای رفع تحریم', 'dns'],
+];
+const modeHelp = () => [
+  para('یعنی VPN چطور برنامه‌هایت را به سرور برساند.'),
+  terms(['تونل', 'همه‌چیز از VPN رد می‌شود؛ مرورگر، بازی، استیم، دیسکورد. برای جدا کردن برنامه‌ها از هم هم باید همین باشد. ویندوز یک بار اجازه‌ی مدیر می‌خواهد.'],
+    ['پروکسی سیستم', 'مرورگر و برنامه‌هایی که به تنظیم پروکسی ویندوز نگاه می‌کنند از VPN می‌روند. بازی‌ها معمولاً نه. اجازه‌ی مدیر نمی‌خواهد.'],
+    ['فقط DNS', 'به هیچ سروری وصل نمی‌شوی و IP عوض نمی‌شود؛ فقط DNS ویندوز عوض می‌شود. برای سایت‌هایی که تحریم‌اند خوب است.']),
+  para('بخش «پروکسی» از این‌ها جداست و همیشه کار خودش را می‌کند.')];
+const on = () => S.state.status === 'on';
+/** Traffic can be flowing, through the VPN or the proxy. */
+const live = () => on() || S.pool.status === 'on';
+const busyState = () => ['connecting', 'disconnecting'].includes(S.state.status);
+const needsAdmin = () => ['tun', 'dns'].includes(S.settings.mode) && !S.admin;
+
+function serverName() {
+  const { selected, mode, dnsMode, warpMode } = S.settings;
+  if (mode === 'dns') return `DNS: ${dnsMode === 'custom' ? S.settings.dnsModeCustom : Object.fromEntries(S.dns.all)[dnsMode]}`;
+  const base = selected === 'auto' ? 'خودکار، سریع‌ترین سرور' : selected === 'warp' ? 'Cloudflare WARP' : S.servers.find((s) => s.id === selected)?.name;
+  if (!base) return '';
+  return selected !== 'warp' && warpMode !== 'off' ? `${base}، ${warpMode === 'before' ? 'از داخل WARP' : 'با خروجی WARP'}` : base;
+}
+
+function power() {
+  if (S.state.status === 'on' || S.state.status === 'connecting' || S.state.blocked) { call('disconnect').catch((e) => toast(e.message, true)); return; }
+  if (S.settings.mode !== 'dns' && !serverName()) { go('servers'); toast('اول یک سرور اضافه یا انتخاب کن'); return; }
+  if (needsAdmin()) { act('admin', () => call('relaunchAdmin')); return; }
+  call('connect').catch((e) => toast(e.message, true));
+}
+
+function lanes() {
+  const { mode, appMode, apps, bypassIran } = S.settings;
+  const icons = () => h('div', { class: 'icons' }, apps.slice(0, 9).map((a) => appIcon(a.path)));
+  // <bdi> keeps names such as "7.1 Surround" from being reordered inside Persian text.
+  const names = [apps.slice(0, 2).map((a, i) => [i ? '، ' : '', h('bdi', null, a.name)]), apps.length > 2 ? ` و ${fa(apps.length - 2)} مورد دیگر` : ''];
+  const split = apps.length && ['tun', 'proxy'].includes(mode) ? appMode : 'all';
+  const iran = bypassIran ? 'سایت‌های ایرانی و شبکه‌ی خانگی' : 'شبکه‌ی خانگی';
+  const a = split === 'only' ? [names, icons()] : [split === 'except' ? 'بقیه‌ی برنامه‌ها' : mode === 'dns' ? 'درخواست‌های DNS' : mode === 'tun' ? 'همه‌ی برنامه‌ها' : 'برنامه‌هایی که از پروکسی استفاده می‌کنند'];
+  const b = split === 'except' ? [names, icons()] : [split === 'only' ? 'بقیه‌ی برنامه‌ها' : mode === 'dns' ? 'بقیه‌ی ترافیک' : iran];
+  const ip = (which) => {
+    if (!on()) return [h('b', null, which === 'tunnel' ? 'سرور VPN' : 'اینترنت خودت'), h('div', { class: 'sub' }, 'IP بعد از اتصال معلوم می‌شود')];
+    const v = ips[which];
+    if (!v) return [h('b', null, '…'), h('div', { class: 'sub' }, 'در حال گرفتن IP')];
+    if (v.error) return [h('b', null, 'IP معلوم نشد'), h('button', { class: 'sub', onclick: loadIps }, 'دوباره امتحان کن')];
+    return [h('b', null, country(v.country)), h('div', { class: 'sub ltr cut' }, v.ip + (v.warp ? ' (WARP)' : ''))];
+  };
+  const lane = (cls, title, who, which) => h('div', { class: `lane ${cls}` },
+    h('div', { class: 'who' }, h('span', { class: 'sub' }, title), h('b', { class: 'cut' }, who[0]), who[1]),
+    h('div', { class: `pipe ${on() ? `${cls} live` : ''}` }), h('div', { class: 'to' }, ip(which)));
+  return h('section', { class: 'card', 'aria-label': 'مسیر ترافیک' },
+    mode !== 'dns' ? lane('t', 'از VPN', a, 'tunnel') : lane('t', 'از DNS انتخابی', a, 'direct'), mode !== 'dns' && lane('d', 'بدون VPN', b, 'direct'));
+}
+
+/** The big switch on top of a page. */
+const hero = ({ cls, label, text, press, action, disabled, busy, textId }, aside) => h('section', { class: `hero ${cls}` },
+  h('button', { class: 'power', onclick: press, disabled, 'aria-label': action, title: action }, icon(busy ? 'wait' : 'power')),
+  h('div', { class: 'txt' }, h('div', { class: 'state' }, label), h('p', { class: 'msg dim', id: textId }, text)), aside);
+
+// ---------- proxy ----------
+const POOL = [
+  ['fastest', 'کمترین پینگ', 'همیشه سریع‌ترین سرور؛ اگر کند شد یا افتاد، خودش عوضش می‌کند', 'bolt'],
+  ['load', 'کمترین بار', 'هر اتصال تازه به سروری می‌رود که رها همین حالا کمتر از بقیه ازش کار می‌کشد', 'load'],
+  ['stable', 'پایدارترین', 'سروری که پینگش کمتر بالا و پایین می‌شود و بی‌جواب نمی‌ماند', 'shield'],
+  ['spread', 'پخش مساوی', 'اتصال‌ها بین همه‌ی سرورهای سالم پخش می‌شوند', 'proxy'],
+  ['main', 'یک سرور ثابت', 'سروری که خودت تعیین می‌کنی؛ فقط وقتی بیفتد، موقتاً یکی دیگر جایش را می‌گیرد', 'pin'],
+];
+const proxyList = () => S.servers.filter((s) => s.proxy);
+const vpnList = () => S.servers.filter((s) => !s.proxy);
+
+function portText() {
+  const { status, note } = S.pool;
+  const l = proxyList().filter((s) => s.ok);
+  if (status === 'error') return `${note} خودش دوباره تلاش می‌کند.`;
+  if (status === 'starting') return 'چند لحظه صبر کن.';
+  if (status === 'off') return !S.settings.keepAlive ? 'برای روشن شدن دکمه را بزن.' : !l.length ? 'هنوز سروری ندارد. اول یک کانفیگ اضافه کن.' : l.every((s) => s.off) ? 'همه‌ی سرورهایش را کنار گذاشته‌ای.' : 'در حال روشن شدن…';
+  if (note) return note;
+  const alive = S.stats.filter((x) => x.alive).length;
+  const names = S.stats.filter((x) => x.used).map((x) => S.servers.find((s) => s.id === x.id)?.name).filter(Boolean);
+  if (!alive) return 'در حال بررسی سرورها…';
+  return [POOL.find(([k]) => k === S.settings.poolMode)[1], ' · ', names.length === 1 ? h('bdi', null, names[0]) : `${fa(names.length)} سرور در کار`, ` · ${fa(alive)} از ${fa(S.stats.filter((x) => !S.servers.find((s) => s.id === x.id)?.off).length)} سرور سالم`];
+}
+const proxyAddr = () => `127.0.0.1:${S.settings.mixedPort}`;
+const copyAddr = () => navigator.clipboard.writeText(proxyAddr()).then(() => toast('آدرس کپی شد'), () => toast('کپی نشد', true));
+/** The proxy section's address and whether it works right now, for the home page. */
+function portCard() {
+  const { status, note } = S.pool;
+  return h('section', { class: 'card port', 'aria-label': 'پروکسی' },
+    h('div', null, h('div', { class: 'row' }, h('i', { class: `dot ${status === 'on' ? (note ? 'warn' : 'up') : status === 'error' ? 'bad' : ''}` }), h('h2', null, { on: 'پروکسی روشن است', starting: 'پروکسی در حال روشن شدن…', error: 'پروکسی روشن نشد', off: 'پروکسی خاموش است' }[status])),
+      h('div', { class: 'sub cut', id: 'portText' }, portText())),
+    h('div', { class: 'row' }, h('span', { class: 'ltr addr' }, proxyAddr()), iconBtn('copy', 'کپی آدرس', copyAddr), btn('proxy', 'رفتن به پروکسی', () => go('proxy'), { class: 'btn push' })));
+}
+/** The switch of the proxy section. Other programs hang on it, so switching it off says what that does. */
+function proxyHero() {
+  const { status, note } = S.pool;
+  const has = proxyList().some((s) => s.ok);
+  const cls = status === 'on' ? (note ? 'warn' : 'on') : status === 'error' ? 'error' : status === 'starting' ? 'busy' : '';
+  const press = () => {
+    if (S.settings.keepAlive && !has) { ui.tab = 'servers'; render(true); $('addBox')?.focus(); return; }
+    act('keep', () => call('settings', { keepAlive: !S.settings.keepAlive }), () => (S.settings.keepAlive ? 'پروکسی روشن شد' : 'پروکسی خاموش شد؛ برنامه‌هایی که به آن وصل‌اند تا روشن شدنش اینترنت ندارند'));
+  };
+  return hero({ cls, press, busy: status === 'starting', disabled: ui.busy.has('keep'), textId: 'portText', text: portText(), action: S.settings.keepAlive && has ? 'خاموش کردن پروکسی' : 'روشن کردن پروکسی',
+    label: { on: note ? 'پروکسی جواب نمی‌دهد' : 'پروکسی روشن است', starting: 'در حال روشن شدن…', error: 'پروکسی روشن نشد', off: 'پروکسی خاموش است' }[status] },
+  h('div', { class: 'aside' }, h('span', null, h('small', null, 'آدرس برای برنامه‌ها'), h('b', { class: 'ltr', id: 'portAddr' }, proxyAddr())), iconBtn('copy', 'کپی آدرس', copyAddr)));
+}
+
+/** The live part of a row; filled again every second without rebuilding the page. */
+function paintPool() {
+  const by = new Map(S.stats.map((x) => [x.id, x]));
+  for (const row of document.querySelectorAll('[data-pool]')) {
+    const x = by.get(row.dataset.pool);
+    row.classList.toggle('sel', !!x?.used);
+    row.querySelector('.now').textContent = x?.conns ? `${fa(x.conns)} اتصال${x.speed > 100 ? `، ${size(x.speed, '/ث')}` : ''}` : x?.used ? 'در کار' : x?.shaky ? 'گاهی جواب نمی‌دهد' : '';
+    paintMs(row.querySelector('.ms'), !x || x.alive === null ? undefined : x.ms ?? -1);
+  }
+  $('portText')?.replaceChildren(...[portText()].flat());
+}
+const poolHelp = () => [
+  para('این بخش یک آدرس ثابت به تو می‌دهد. تلگرام، کلاد یا هر برنامه‌ی دیگری را که جای تنظیم پروکسی دارد به آن وصل کن؛ از آن به بعد همیشه از سرورهای همین صفحه می‌رود، چه VPN وصل باشد چه قطع.'),
+  steps('لینک ساب یا کانفیگ را همین‌جا اضافه کن.', 'روش انتخاب سرور را بزن. اگر نمی‌دانی کدام، «کمترین پینگ» خوب است.', ['در تنظیم پروکسی برنامه‌ات، نشانی را ', ltr('127.0.0.1'), ' و پورت را ', ltr(String(S.settings.mixedPort)), ' بگذار. نوعش HTTP یا SOCKS5 فرقی ندارد.']),
+  terms(...POOL.map(([, a, b]) => [a, b])), para('تیک کنار هر سرور را برداری، پروکسی دیگر از آن استفاده نمی‌کند.')];
+function poolRow(s) {
+  const main = S.settings.poolMode === 'main' && s.ok;
+  const fixed = S.settings.poolMain === s.id;
+  return h('div', { class: `srv ${s.ok ? '' : 'no'} ${s.off ? 'off' : ''}`, 'data-pool': s.id },
+    h('input', { type: 'checkbox', disabled: !s.ok, checked: s.ok && !s.off, title: 'استفاده از این سرور', 'aria-label': `استفاده از ${s.name}`, onchange: (e) => act('pool', () => call('poolServer', s.id, e.target.checked)) }),
+    ...serverFace(s), h('span', { class: 'sub now' }),
+    main && btn('pin', fixed ? 'سرور ثابت' : 'ثابت کن', () => set({ poolMain: s.id }), { kind: 'small', 'aria-pressed': String(fixed), disabled: fixed }),
+    rowButtons(s), h('span', { class: 'ms' }));
+}
+const LOGOS = ['telegram', 'discord', 'spotify', 'whatsapp', 'instagram', 'tiktok', 'chatgpt', 'claude', 'notion', 'slack', 'figma', 'twitch'];
+const logo = (id) => h('span', { class: `logo ${id}` }, LOGOS.includes(id) ? h('img', { src: `logos/${id}.svg`, alt: '', draggable: false }) : icon('apps'));
+function knownApps() {
+  const { proxyApps } = S.settings;
+  const flip = (id, on) => set({ proxyApps: on ? [...proxyApps, id] : proxyApps.filter((x) => x !== id) });
+  const why = proxyApps.length > 0 && (S.sites.state === 'busy' && !(S.state.status === 'on' && S.state.mode === 'proxy') ? 'برنامه‌ی دیگری پروکسی ویندوز را گرفته است؛ تا خاموشش نکنی این‌ها از سرور نمی‌روند.'
+    : S.pool.status === 'off' ? 'پروکسی خاموش است؛ تا روشن نشود این‌ها از سرور نمی‌روند.' : '');
+  return h('section', { class: 'card stack', id: 'known' }, title('apps', 'برنامه‌های معروف', info('برنامه‌های معروف', () => [
+    para('هر کدام را روشن کنی، بدون وصل کردن VPN از سرورهای همین صفحه می‌رود. لازم نیست داخل خود برنامه چیزی تنظیم کنی.'),
+    steps('برنامه را روشن کن.', 'اگر باز است، یک بار کامل ببندش (از کنار ساعت هم خارج شو) و دوباره بازش کن.'),
+    terms(['تماس صوتی و بازی', 'از پروکسی رد نمی‌شوند. برای آن‌ها «تونل برنامه‌ها» را استفاده کن.'], ['تلگرام', 'تنظیم پروکسی خودش را دارد؛ دکمه‌اش آن را پر می‌کند و خود تلگرام از تو تأیید می‌گیرد.'], ['سایت همان برنامه', 'در مرورگر هم از سرور باز می‌شود.'],
+      ['Discord', 'آپدیتش فقط پروکسی ساده‌ی ویندوز را می‌شناسد، پس وقتی روشن است رها آن را هم پر می‌کند. برنامه‌های دیگر مثل قبل مستقیم می‌روند، ولی رها باید باز بماند.'])])),
+    h('p', { class: 'sub' }, 'هر کدام را روشن کنی، بدون VPN از سرورهای پروکسی می‌رود. بعدش آن برنامه را کامل ببند و باز کن.'),
+    why && h('div', { class: 'note', id: 'knownWhy' }, why),
+    h('div', { class: 'known' }, h('div', { class: 'kapp' }, logo('telegram'), h('span', { class: 'name' }, ltr('Telegram'), h('div', { class: 'sub' }, 'یک بار کافی است')), btn('settings', 'تنظیم کن', () => act('tg', () => call('telegramProxy'), 'در تلگرام تأییدش کن'), { kind: 'small' })),
+      S.sites.apps.map((a) => h('label', { class: 'kapp' }, logo(a.id), h('span', { class: 'name' }, ltr(a.name), a.note && h('div', { class: 'sub' }, a.note)),
+        h('input', { type: 'checkbox', class: 'sw', 'data-known': a.id, checked: proxyApps.includes(a.id), onchange: (e) => flip(a.id, e.target.checked) })))));
+}
+const more = (id, n) => n > 150 && !ui.all.has(id) && btn('down', `نمایش ${fa(n - 150)} سرور دیگر`, () => { ui.all.add(id); render(true); });
+/** The servers of the proxy section, searched and sorted like those of the VPN. */
+function poolLists() {
+  const ms = new Map(S.stats.map((x) => [x.id, x.alive === false ? -1 : x.ms]));
+  const list = sifted(proxyList(), (s) => ms.get(s.id));
+  const subs = S.subs.filter((s) => s.proxy);
+  const manual = list.filter((s) => s.groupId === 'proxy');
+  const rows = (id, l) => [h('div', null, (ui.all.has(id) ? l : l.slice(0, 150)).map(poolRow)), more(id, l.length)];
+  return h('div', { class: 'stack', id: 'lists' },
+    subs.map((s) => { const l = list.filter((x) => x.groupId === s.id); return folder(s.id, s.name, subInfo(s, l.length), subButtons(s), () => rows(s.id, l)); }),
+    manual.length > 0 && folder('proxy', 'کانفیگ‌های تکی', h('span', { class: 'meta' }, `${fa(manual.length)} سرور`), null, () => rows('proxy', manual)));
+}
+function proxyServers() {
+  const { poolMode } = S.settings;
+  const has = proxyList().length > 0 || S.subs.some((s) => s.proxy);
+  if (!has) return firstServer(true);
+  return [h('section', { class: 'stack' }, title('proxy', 'کدام سرور استفاده شود؟'),
+    h('div', { class: 'opts five' }, POOL.map(([k, a, b, i]) => h('button', { class: 'opt', title: b, 'aria-pressed': String(poolMode === k), onclick: () => set({ poolMode: k }) }, icon(i), h('b', null, a)))),
+    h('p', { class: 'dim' }, `${POOL.find(([k]) => k === poolMode)[2]}.`, ['load', 'spread'].includes(poolMode) && ' سایت‌ها ممکن است هر بار IP متفاوتی از تو ببینند؛ اگر سایتی از حسابت بیرونت می‌اندازد، حالت دیگری را بزن.')),
+  toolbar(true), poolLists()];
+}
+function proxySettings() {
+  return h('section', { class: 'card' }, field('mixedPort', 'پورت', 'HTTP و SOCKS5 روی 127.0.0.1. اگر عوضش کنی، در برنامه‌هایی که به آن وصل‌اند هم باید عوض شود'),
+    toggle('allowLan', 'اشتراک با دستگاه‌های دیگر شبکه', 'گوشی یا کنسول با IP این کامپیوتر، همین پورت و رمز زیر وصل می‌شود'),
+    S.settings.allowLan && field('lanPassword', 'رمز دستگاه‌های دیگر', h('span', null, 'نام کاربری: ', ltr('raha'), '؛ برنامه‌های خود این کامپیوتر رمز نمی‌خواهند')));
+}
+function proxyPage() {
+  const apps = S.settings.proxyApps.length;
+  const tab = (k, i, text, n) => h('button', { role: 'tab', id: `tab-${k}`, 'aria-selected': String(ui.tab === k), onclick: () => { ui.tab = k; render(true); } }, icon(i), text, n > 0 && h('span', { class: 'count' }, fa(n)));
+  return h('div', { class: 'stack' }, head('پروکسی', 'یک آدرس همیشه‌روشن با سرورهای خودش، جدا از VPN.', poolHelp), proxyHero(),
+    h('div', { class: 'tabs', role: 'tablist' }, tab('servers', 'servers', 'سرورها', proxyList().length), tab('apps', 'apps', 'برنامه‌ها', apps), tab('more', 'settings', 'تنظیمات')),
+    { servers: proxyServers, apps: knownApps, more: proxySettings }[ui.tab]());
+}
+
+function home() {
+  const st = S.state;
+  const label = { off: 'VPN قطع است', connecting: 'در حال اتصال…', disconnecting: 'در حال قطع…', on: 'VPN وصل است', error: 'VPN وصل نشد' }[st.status];
+  const cls = on() ? (st.warning ? 'warn' : 'on') : st.status === 'error' ? 'error' : busyState() ? 'busy' : '';
+  const name = serverName();
+  const t = S.traffic;
+  const split = ['tun', 'proxy'].includes(S.settings.mode) && S.settings.appMode !== 'all' && S.settings.apps.length > 0;
+  return h('div', { class: 'stack' },
+    hero({ cls, label, press: power, action: on() || st.status === 'connecting' ? 'قطع اتصال' : 'اتصال', disabled: st.status === 'disconnecting' || ui.busy.has('admin'), busy: busyState(),
+      text: st.status === 'error' ? st.error : st.warning ? st.warning
+        : on() ? [h('span', { id: 'clock', class: 'ltr' }, clock(Date.now() - st.since)), st.delay ? ` · پینگ ${fa(st.delay)} میلی‌ثانیه` : '']
+          : st.retry ? `اتصال افتاد؛ تلاش ${fa(st.retry)} از ۵` : needsAdmin() ? 'این حالت اجازه‌ی مدیر ویندوز را می‌خواهد؛ با زدن دکمه پرسیده می‌شود.' : 'برای وصل شدن دکمه را بزن.' },
+    h('button', { class: 'aside', onclick: () => go(S.settings.mode === 'dns' ? 'dns' : 'servers'), title: 'عوض کردن' },
+      h('span', null, h('small', null, S.settings.mode === 'dns' ? 'DNS' : 'سرور'), h('b', { class: 'cut' }, h('bdi', null, name || 'انتخاب نشده'))), icon('next'))),
+    h('div', { class: 'row' }, h('h2', null, 'روش اتصال'), info('روش اتصال', modeHelp)),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'روش اتصال' }, MODES.map(([k, a, b, i]) => h('button', { 'aria-pressed': String(S.settings.mode === k), onclick: () => set({ mode: k }) }, icon(i), h('span', null, h('b', null, a), h('small', null, b))))),
+    split && S.settings.mode === 'proxy' && h('div', { class: 'note' }, h('span', null, 'برنامه‌ها را از هم جدا کرده‌ای، ولی این کار فقط در روش «تونل» کامل عمل می‌کند.'), h('button', { class: 'btn push', onclick: () => go('apps') }, 'درستش کن')),
+    lanes(),
+    h('div', { class: 'pair' }, portCard(),
+      h('section', { class: 'card speed', 'aria-label': 'سرعت' },
+        h('div', { class: 'row wrap' }, h('span', null, h('i', { class: 'key', id: 'kd' }), h('span', { class: 'sub' }, 'دانلود '), h('span', { class: 'n', id: 'down' }, size(t.down || 0, '/ث'))),
+          h('span', null, h('i', { class: 'key', id: 'ku' }), h('span', { class: 'sub' }, 'آپلود '), h('span', { class: 'n', id: 'up' }, size(t.up || 0, '/ث')))),
+        h('canvas', { id: 'chart', role: 'img', 'aria-label': 'نمودار سرعت یک دقیقه‌ی گذشته' }),
+        h('div', { class: 'sub', id: 'today' }, `امروز ${size(t.today || 0)}`))));
+}
+
+function drawChart() {
+  const c = $('chart');
+  if (!c) return;
+  const css = getComputedStyle(document.documentElement);
+  const w = c.clientWidth; const ht = c.clientHeight; const r = devicePixelRatio || 1;
+  c.width = w * r; c.height = ht * r;
+  const g = c.getContext('2d');
+  g.scale(r, r);
+  const max = Math.max(64 * 1024, ...history.flat()) * 1.15;
+  const line = (i, color, fill) => {
+    g.beginPath();
+    history.forEach((p, x) => g[x ? 'lineTo' : 'moveTo']((x / (history.length - 1)) * w, ht - 2 - (p[i] / max) * (ht - 6)));
+    g.lineWidth = 2; g.strokeStyle = color; g.stroke();
+    if (fill) { g.lineTo(w, ht); g.lineTo(0, ht); g.globalAlpha = 0.16; g.fillStyle = color; g.fill(); g.globalAlpha = 1; }
+  };
+  const down = css.getPropertyValue('--tun').trim(); const up = css.getPropertyValue('--dim').trim();
+  line(0, down, true); line(1, up, false);
+  $('kd').style.background = down; $('ku').style.background = up;
+}
+
+async function loadIps() {
+  ips = { tunnel: null, direct: null };
+  render();
+  const since = S.state.since;
+  await Promise.all(['tunnel', 'direct'].map(async (k) => {
+    const v = await call('ip', k).catch(() => ({ error: true }));
+    if (S.state.since === since) { ips[k] = v; if (page === 'home') render(); }
+  }));
+}
+
+// ---------- servers ----------
+const NET = { xhttp: 'XHTTP', mkcp: 'mKCP' };
+const TYPE = { vless: 'VLESS', vmess: 'VMess', trojan: 'Trojan', shadowsocks: 'Shadowsocks', hysteria2: 'Hysteria2', hysteria: 'Hysteria', tuic: 'TUIC', wireguard: 'WireGuard', anytls: 'AnyTLS', socks: 'SOCKS', naive: 'Naive', http: 'HTTP', ssh: 'SSH', shadowtls: 'ShadowTLS' };
+function msCell(id, d) {
+  const el = h('span', { class: 'ms' });
+  el.dataset.ms = id;
+  return paintMs(el, d);
+}
+/** Good, fair and poor for one round trip through a server abroad. Drawn anew only when it changes: this runs for every row every second. */
+function paintMs(el, d) {
+  if (el.shown === String(d)) return el;
+  el.shown = String(d);
+  el.className = `ms ${d > 0 ? (d < 300 ? 'g' : d < 700 ? 'm' : 'b') : d < 0 ? 'x' : ''}`;
+  el.replaceChildren(...(d > 0 ? [`${d} ms`, h('i', { class: 'bars' }, h('b'), h('b'), h('b'))] : d === -1 ? ['بی‌جواب'] : d === -2 ? ['خراب'] : []));
+  return el;
+}
+/** Subscriptions put a flag in the name. Windows has no pictures of flags, so they come from a font of our own. */
+const FLAG = /[\u{1F1E6}-\u{1F1FF}]{2}/u;
+const flagOf = (name) => FLAG.exec(name)?.[0] || '';
+const codeOf = (flag) => [...flag].map((c) => String.fromCharCode(c.codePointAt(0) - 0x1F1E6 + 65)).join('');
+const plainName = (name) => name.replace(FLAG, ' ').replace(/\s+/g, ' ').trim().replace(/^[-|·_ ]+/, '') || name;
+/** What a server looks like in every list: where it is, its name, and how it is reached. */
+function serverFace(s) {
+  const c = flagOf(s.name);
+  return [c ? h('span', { class: 'tile flag', title: country(codeOf(c)), role: 'img', 'aria-label': country(codeOf(c)) }, c) : h('span', { class: 'tile' }, icon('servers')),
+    h('span', { class: 'name' }, h('span', { class: 'cut', title: s.name }, h('bdi', null, plainName(s.name))),
+      s.ok ? h('span', { class: 'meta' }, h('span', { class: 'chip ltr' }, `${TYPE[s.type] || s.type}${NET[s.net] ? ` ${NET[s.net]}` : ''}`), !s.secure && h('span', { class: 'chip warn' }, 'بدون رمزنگاری'),
+        s.unchecked && h('span', { title: 'گواهی این سرور بررسی نمی‌شود', role: 'img', 'aria-label': 'گواهی این سرور بررسی نمی‌شود' }, icon('warn')), h('span', { class: 'cut ltr' }, s.server))
+        : h('span', { class: 'sub cut', title: s.unsupported }, s.unsupported))];
+}
+const rowButtons = (s) => h('span', { class: 'tools' },
+  iconBtn('copy', 'کپی لینک', () => call('copyLink', s.id).then(() => toast('لینک کپی شد'))),
+  iconBtn('edit', 'تغییر نام', async () => { const n = await ask({ title: 'نام سرور', value: s.name, ok: 'ذخیره' }); if (n) call('renameServer', s.id, n); }),
+  iconBtn('trash', 'حذف', async () => { if (await ask({ title: 'این سرور حذف شود؟', text: s.name, ok: 'حذف', danger: true })) call('removeServer', s.id); }));
+function serverRow(s) {
+  const sel = S.settings.selected === s.id;
+  return h('div', { class: `srv ${sel ? 'sel' : ''} ${s.ok ? '' : 'no'}` },
+    h('button', { class: 'pick', disabled: !s.ok, 'aria-pressed': String(sel), onclick: () => act('select', () => call('select', s.id)) }, h('i', { class: 'radio' }), ...serverFace(s)),
+    rowButtons(s), msCell(s.id, s.delay));
+}
+function specialRow(id, name, text, ok = true) {
+  const sel = S.settings.selected === id;
+  return h('div', { class: `srv ${sel ? 'sel' : ''}` }, h('button', { class: 'pick', 'aria-pressed': String(sel), onclick: () => (ok ? act('select', () => call('select', id)) : go('warp')) },
+    h('i', { class: 'radio' }), h('span', { class: 'tile' }, icon(id === 'auto' ? 'bolt' : 'warp')), h('span', { class: 'name' }, h('span', { class: 'cut' }, name), h('span', { class: 'sub cut' }, text))));
+}
+function subInfo(s, n) {
+  const i = s.info;
+  const bits = [`${fa(n)} سرور`];
+  if (i?.total) bits.push(h('span', { class: 'bar' }, barFill(i.used / i.total)), `${size(i.used)} از ${size(i.total)}`);
+  if (i?.expire) {
+    const d = Math.ceil((i.expire * 1000 - Date.now()) / 86400e3);
+    bits.push(d < 0 ? h('span', { class: 'chip warn' }, 'منقضی شده') : `${fa(d)} روز مانده`);
+  }
+  bits.push(ago(s.updatedAt));
+  if (/^http:/i.test(s.url)) bits.push(h('span', { class: 'chip warn', title: 'هر کسی در مسیر می‌تواند سرورها را ببیند یا عوض کند. اگر پنل لینک https دارد، آن را بگذار.' }, 'لینک ناامن (http)'));
+  if (s.error) bits.push(h('span', { class: 'chip warn', title: s.error }, 'به‌روزرسانی ناموفق'));
+  return h('span', { class: 'meta' }, bits.map((x) => (typeof x === 'string' ? h('span', null, x) : x)));
+}
+function barFill(f) { const i = h('i'); i.style.width = `${Math.min(100, Math.max(0, f * 100))}%`; return i; }
+
+const subButtons = (sub) => [
+        iconBtn('refresh', 'به‌روزرسانی ساب', () => act(`sub${sub.id}`, () => call('refreshSub', sub.id), (r) => `${fa(r.count)} سرور دریافت شد`), { disabled: ui.busy.has(`sub${sub.id}`) }),
+        iconBtn('copy', 'کپی لینک ساب', () => call('copySub', sub.id).then(() => toast('لینک ساب کپی شد'))),
+        iconBtn('edit', 'تغییر نام', async () => { const n = await ask({ title: 'نام ساب', value: sub.name, ok: 'ذخیره' }); if (n) call('renameSub', sub.id, n); }),
+        iconBtn('trash', 'حذف ساب', async () => { if (await ask({ title: 'ساب و همه‌ی سرورهایش حذف شود؟', text: sub.name, ok: 'حذف', danger: true })) call('removeSub', sub.id); })];
+/** A group of servers that folds away under its name. */
+function folder(id, name, meta, tools, body) {
+  const open = !ui.closed.has(id);
+  return h('section', { class: 'card stack' },
+    h('div', { class: 'row wrap' }, h('button', { class: 'fold', 'aria-expanded': String(open), title: open ? 'بستن فهرست' : 'باز کردن فهرست', onclick: () => { ui.closed[open ? 'add' : 'delete'](id); render(true); } },
+      icon('down'), h('span', null, h('h2', { class: 'cut' }, h('bdi', null, name)), meta)), h('div', { class: 'row push' }, tools)),
+    open && body());
+}
+function group(name, id, list, sub) {
+  return folder(id, name, sub ? subInfo(sub, list.length) : h('span', { class: 'meta' }, `${fa(list.length)} سرور`),
+    [btn('gauge', 'تست پینگ', () => act('test', () => call('test', id)), { busy: 'test', busyText: 'در حال تست…', disabled: !list.length }),
+      list.some((s) => s.delay < 0) && btn('broom', 'حذف بی‌جواب‌ها', async () => { if (await ask({ title: 'سرورهای بی‌جواب حذف شوند؟', text: sub ? 'با به‌روزرسانی ساب ممکن است دوباره بیایند.' : '', ok: 'حذف', danger: true })) call('removeDead', id).then((n) => toast(`${fa(n)} سرور حذف شد`)); }),
+      sub && subButtons(sub)],
+    () => [h('div', null, (ui.all.has(id) ? list : list.slice(0, 150)).map(serverRow)), more(id, list.length)]);
+}
+/** Searched, and the quickest first if asked for. @param {(s) => number} ping */
+function sifted(list, ping) {
+  const q = ui.search.trim().toLowerCase();
+  const rank = (s) => { const d = ping(s); return d > 0 ? d : d < 0 ? 1e7 : 1e6; };
+  const l = list.filter((s) => !q || `${s.name} ${s.server} ${s.type}`.toLowerCase().includes(q));
+  return ui.sort ? l.sort((a, b) => rank(a) - rank(b)) : l;
+}
+function serverLists() {
+  const list = sifted(vpnList(), (s) => s.delay);
+  const of = (gid) => list.filter((s) => s.groupId === gid);
+  const manual = of('manual');
+  return h('div', { class: 'stack', id: 'lists' },
+    h('section', { class: 'card' }, vpnList().length > 0 && specialRow('auto', 'خودکار', 'سریع‌ترین سرور را پیدا می‌کند و اگر افتاد عوضش می‌کند'), specialRow('warp', 'Cloudflare WARP', S.warp ? 'مستقیم به WARP وصل می‌شود' : 'رایگان، بدون نیاز به کانفیگ؛ اول باید حسابش ساخته شود', !!S.warp)),
+    S.subs.filter((s) => !s.proxy).map((s) => group(s.name, s.id, of(s.id), s)), manual.length > 0 && group('کانفیگ‌های تکی', 'manual', manual));
+}
+const redrawLists = () => { $('lists').replaceWith(page === 'proxy' ? poolLists() : serverLists()); if (page === 'proxy') paintPool(); };
+/** Search, order, ping and adding: the same row above both lists of servers. */
+function toolbar(proxy) {
+  return h('div', { class: 'row wrap' }, h('div', { class: 'find' }, icon('search'), h('input', { type: 'search', placeholder: 'جست‌وجو در سرورها', 'aria-label': 'جست‌وجو در سرورها', value: ui.search, oninput: (e) => { ui.search = e.target.value; redrawLists(); } })),
+    btn('sort', 'سریع‌ترها اول', () => { ui.sort = !ui.sort; render(true); }, { 'aria-pressed': String(ui.sort) }),
+    proxy && btn('gauge', 'تست پینگ', () => act('check', () => call('poolCheck')), { busy: 'check', busyText: 'در حال تست…', disabled: S.pool.status !== 'on' }),
+    !proxy && S.subs.filter((s) => !s.proxy).length > 1 && btn('refresh', 'به‌روزرسانی همه', () => act('all', () => call('refreshAll'), (r) => `${fa(r.ok)} ساب به‌روز شد${r.failed ? `، ${fa(r.failed)} ناموفق` : ''}`), { busy: 'all' }),
+    btn('plus', 'افزودن کانفیگ', () => openAdder(proxy), { kind: 'main' }));
+}
+
+// ---------- adding ----------
+const addMessage = (r) => (r.added ? `${fa(r.added)} سرور اضافه شد${r.errors?.length ? `؛ ${fa(r.errors.length)} خط خوانده نشد` : ''}` : 'این‌ها را از قبل داشتی');
+/** Says what was pasted before anything is added. The real reading happens in the main process. */
+function guess(text) {
+  if (!text.trim()) return null;
+  if (/\[Interface\]/i.test(text)) return 'کانفیگ WireGuard';
+  const l = text.split(/\s+/).filter((x) => /^[a-z][a-z0-9+.-]*:\/\//i.test(x));
+  const subs = l.filter((x) => /^https?:/i.test(x)).length;
+  return [subs && `${fa(subs)} لینک ساب`, l.length > subs && `${fa(l.length - subs)} کانفیگ`].filter(Boolean).join(' و ') || '';
+}
+function addHint() {
+  const g = guess(ui.draft);
+  return h('div', { class: `hint sub ${g ? 'ok' : ''}`, id: 'addHint' }, g ? [icon('check'), `${g} پیدا شد`] : g === '' ? 'لینکی دیده نمی‌شود؛ نوع متن هنگام افزودن بررسی می‌شود.' : 'لینک ساب، vless، vmess، trojan، ss، hysteria2 یا متن WireGuard؛ نوعش خودکار تشخیص داده می‌شود.');
+}
+async function addBy(fn) {
+  const r = await act('add', fn);
+  if (!r || r.canceled) return;
+  ui.draft = '';
+  if ($('dlg').open) $('dlg').close();
+  toast(addMessage(r));
+  render(true);
+}
+function addText(proxy = page === 'proxy') {
+  const box = $('addBox');
+  const text = box.value.trim();
+  if (!text) { box.focus(); return undefined; }
+  return addBy(() => call('add', text, proxy));
+}
+function adder(proxy) {
+  const busy = ui.busy.has('add');
+  return h('div', { class: 'adder', id: 'adder', 'data-busy': String(busy) },
+    h('textarea', { id: 'addBox', dir: ui.draft ? 'auto' : 'rtl', rows: 3, spellcheck: false, placeholder: 'لینک ساب یا کانفیگ را اینجا بچسبان…', 'aria-label': 'لینک ساب یا کانفیگ', value: ui.draft,
+      oninput: (e) => { ui.draft = e.target.value; e.target.dir = ui.draft ? 'auto' : 'rtl'; $('addHint').replaceWith(addHint()); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addText(proxy); } } }),
+    addHint(),
+    h('div', { class: 'row wrap' }, btn('plus', 'افزودن', () => addText(proxy), { kind: 'main', busy: 'add', busyText: 'در حال افزودن…' }),
+      btn('paste', 'از کلیپ‌بورد', () => addBy(() => call('addClipboard', proxy)), { disabled: busy, title: 'هر چه کپی کرده‌ای یک‌جا اضافه می‌شود' }), btn('file', 'از فایل', () => addBy(() => call('addFile', proxy)), { disabled: busy }),
+      proxy && vpnList().length > 0 && btn('bring', 'آوردن سرورهای VPN', () => addBy(async () => ({ added: await call('copyToProxy') })), { disabled: busy })));
+}
+function openAdder(proxy) {
+  const d = $('dlg');
+  d.className = 'wide';
+  d.onclose = () => d.replaceChildren(); // its box must not stay behind beside the one of a page
+  d.replaceChildren(h('div', { class: 'row' }, title('plus', proxy ? 'افزودن به پروکسی' : 'افزودن به سرورهای VPN'), h('span', { class: 'push' }), iconBtn('close', 'بستن', () => d.close())), h('br'), adder(proxy));
+  d.adder = proxy;
+  d.showModal();
+  $('addBox').focus();
+}
+/** The buttons of the open "add" window follow what is going on. */
+function refreshAdder() {
+  const old = $('dlg').open && $('dlg').querySelector('#adder');
+  if (!old || old.dataset.busy === String(ui.busy.has('add'))) return;
+  old.replaceWith(adder($('dlg').adder));
+}
+/** What a list shows as long as it is empty: the same box, right on the page. */
+const firstServer = (proxy) => h('section', { class: 'card first' }, h('div', { class: 'lead' }, h('span', { class: 'tile' }, icon('plus')), h('b', null, proxy ? 'اولین سرور پروکسی را اضافه کن' : 'اولین سرورت را اضافه کن'),
+  h('p', { class: 'dim' }, proxy ? 'پروکسی فقط از سرورهایی استفاده می‌کند که اینجا می‌گذاری.' : 'لینکی را که از فروشنده یا دوستت گرفته‌ای بچسبان.')), adder(proxy));
+function serversPage() {
+  const has = vpnList().length > 0 || S.subs.some((s) => !s.proxy);
+  return h('div', { class: 'stack' }, head('سرورهای VPN', 'سروری که دکمه‌ی اتصال خانه به آن وصل می‌شود.', () => [
+    steps('«افزودن کانفیگ» را بزن و لینک ساب، لینک کانفیگ یا متن فایل WireGuard را بچسبان. نوعش خودکار تشخیص داده می‌شود.', '«تست پینگ» را بزن تا معلوم شود کدام سرورها جواب می‌دهند. عدد کمتر بهتر است.', 'روی یک سرور بزن تا انتخاب شود، یا «خودکار» را بگذار تا رها سریع‌ترین را پیدا کند.'),
+    para('پینگ یعنی یک رفت‌وبرگشت واقعی تا سایت، از داخل همان سرور و روی اتصال باز. زیر ۳۰۰ خوب است و بالای ۷۰۰ کند.'), para('این سرورها فقط برای VPN هستند. بخش «پروکسی» سرورهای خودش را دارد.')]),
+    has ? toolbar(false) : firstServer(false), serverLists());
+}
+
+// ---------- apps ----------
+const SPLIT = [['all', 'همه‌ی برنامه‌ها', 'هیچ برنامه‌ای جدا نمی‌شود'], ['only', 'فقط برنامه‌های انتخابی', 'بقیه با اینترنت خودت می‌مانند'], ['except', 'همه، به‌جز انتخابی‌ها', 'انتخابی‌ها با اینترنت خودت می‌مانند']];
+const splitHelp = () => [
+  para('با این بخش تعیین می‌کنی هر برنامه با VPN کار کند یا با اینترنت معمولی خودت. مثلاً استیم با VPN باشد ولی کروم با IP ایران بماند.'),
+  steps('«فقط برنامه‌های انتخابی» را بزن.', 'در ستون سبز «افزودن برنامه» را بزن و برنامه‌ات را پیدا کن. اگر در فهرست نبود، با «فایل برنامه» خودت نشانش بده.', 'دکمه‌ی پایین صفحه را بزن تا VPN با روش «تونل» وصل شود. بار اول ویندوز اجازه‌ی مدیر می‌خواهد.', 'اگر آن برنامه از قبل باز بوده، یک بار ببندش و دوباره بازش کن.'),
+  terms(['همه، به‌جز انتخابی‌ها', 'برعکس بالاست: همه‌چیز از VPN می‌رود و فقط برنامه‌هایی که اضافه کرده‌ای بیرون می‌مانند. برای برنامه‌ی بانک یا بازی‌ای که با VPN کند می‌شود.'],
+    ['برنامه‌های داخل پوشه‌اش هم', 'بعضی برنامه‌ها چند فایل جدا دارند؛ مثلاً استیم بازی‌ها را جدا اجرا می‌کند. با این تیک همه‌ی آن‌ها با هم حساب می‌شوند.'],
+    ['از کجا بفهمم کار می‌کند؟', 'به صفحه‌ی «اتصال‌ها» برو؛ کنار هر برنامه نوشته از VPN می‌رود یا مستقیم.'],
+    ['بخش پروکسی چه؟', 'فرقی نمی‌کند. برنامه‌ای که خودت به آدرس پروکسی وصلش کرده‌ای، همان مسیر را می‌رود.'])];
+
+function chosenApps() {
+  const { apps } = S.settings;
+  return apps.map((a, i) => h('div', { class: 'app', title: a.path }, appIcon(a.path), h('div', { class: 'name' }, h('b', { class: 'cut' }, h('bdi', null, a.name)),
+    /\.exe$/i.test(a.path) ? h('label', { class: 'sub' }, h('input', { type: 'checkbox', checked: a.folder, onchange: (e) => set({ apps: apps.map((x, j) => (j === i ? { ...x, folder: e.target.checked } : x)) }) }), 'برنامه‌های داخل پوشه‌اش هم')
+      : h('span', { class: 'sub' }, 'همه‌ی برنامه‌های این پوشه')),
+  iconBtn('close', `برداشتن ${a.name}`, () => set({ apps: apps.filter((_, j) => j !== i) }))));
+}
+function board() {
+  const { appMode, apps, bypassIran } = S.settings;
+  const rest = (name, title, text) => h('div', { class: 'rest' }, h('span', { class: 'noimg' }, icon(name)), h('div', null, h('b', null, title), text && h('div', { class: 'sub' }, text)));
+  const chosen = () => [chosenApps(), !apps.length && rest('plus', 'هنوز خالی است', 'برنامه‌ای را که می‌خواهی اضافه کن'), h('button', { class: 'add', onclick: openPicker }, icon('plus'), 'افزودن برنامه')];
+  const others = () => rest('apps', apps.length ? 'بقیه‌ی برنامه‌ها' : 'برنامه‌های دیگر');
+  const iran = appMode !== 'only' && bypassIran && rest('net', 'سایت‌های ایرانی', 'از هر برنامه‌ای باز شوند');
+  const col = (cls, title, text, kids) => h('section', { class: `side ${cls}`, 'aria-label': title }, h('header', null, h('b', null, title), h('span', { class: 'sub' }, text)), h('div', { class: 'in' }, kids));
+  return h('div', { class: 'board' },
+    col('t', 'از VPN', 'با IP سرور', appMode === 'only' ? chosen() : appMode === 'except' ? others() : rest('apps', 'همه‌ی برنامه‌ها')),
+    col('d', 'اینترنت خودت', 'بدون VPN', [appMode === 'except' ? chosen() : appMode === 'only' ? others() : null, iran, appMode === 'all' && rest('home', 'شبکه‌ی خانگی', 'مودم، پرینتر، تلویزیون')]));
+}
+const hasServer = () => {
+  const { selected } = S.settings;
+  if (['auto', 'warp'].includes(selected) || S.servers.some((s) => s.id === selected)) return true;
+  go('servers'); toast('اول یک سرور اضافه یا انتخاب کن');
+  return false;
+};
+/** Everything the split still needs, in one press: the right mode, permission, and a connection. */
+async function startSplit() {
+  if (!hasServer()) return;
+  await act('split', async () => {
+    await call('settings', { mode: 'tun' });
+    await call(S.admin ? 'connect' : 'relaunchAdmin');
+  });
+}
+/** Clash and the like, in one press. Gone once chosen: the board and its status line take over. */
+function playCard() {
+  const { appMode, apps } = S.settings;
+  if (!S.playGames || appMode === 'except' || (appMode === 'only' && apps.some((a) => a.path.toLowerCase() === S.playGames.toLowerCase()))) return null;
+  const start = async () => {
+    if (!hasServer()) return;
+    if (await act('play', async () => { await call('addApps', [{ name: '', path: S.playGames }]); await call('settings', { appMode: 'only' }); return true; })) await startSplit();
+  };
+  return h('div', { class: 'status', id: 'playCard' }, appIcon(S.playGames), h('p', null, h('b', null, 'بازی‌های گوگل پلی'), h('span', { class: 'sub' }, `کلش و بقیه‌ی بازی‌هایش از VPN بروند؛ برنامه‌هایی که انتخاب نکرده‌ای با اینترنت خودت می‌مانند.${S.admin ? '' : ' شاید ویندوز اجازه‌ی مدیر بخواهد.'}`)),
+    h('button', { class: 'btn main', disabled: ui.busy.has('play') || ui.busy.has('split') || busyState(), onclick: start }, icon('power'), 'از VPN برود'));
+}
+function splitStatus() {
+  const { appMode, apps, mode } = S.settings;
+  if (appMode === 'all') return null;
+  const box = (need, text, button) => h('div', { class: `status ${need ? 'need' : ''}`, id: 'splitStatus' }, h('i', { class: `dot ${need ? 'warn' : 'up'}` }), h('p', null, text), button);
+  const admin = S.admin ? '' : ' ویندوز اجازه‌ی مدیر می‌خواهد و رها چند ثانیه بسته و باز می‌شود.';
+  const start = (label) => h('button', { class: 'btn main', disabled: ui.busy.has('split') || busyState(), onclick: startSplit }, icon('power'), busyState() ? 'در حال اتصال…' : label);
+  if (!apps.length) return box(true, 'هنوز برنامه‌ای انتخاب نکرده‌ای. تا وقتی این فهرست خالی است، همه‌چیز از VPN می‌رود.');
+  if (mode !== 'tun') return box(true, `یک قدم مانده: جدا کردن برنامه‌ها به روش «تونل» نیاز دارد.${admin}`, start(on() ? 'رفتن به تونل' : 'وصل شدن با تونل'));
+  if (busyState()) return box(true, 'چند لحظه صبر کن…', start(''));
+  if (!on()) return box(true, `یک قدم مانده: VPN قطع است و الان همه‌چیز با اینترنت خودت می‌رود.${admin}`, start('وصل کردن VPN'));
+  if (S.dirty) return null; // the bar at the bottom asks for the reconnect
+  return box(false, 'همین حالا کار می‌کند. برنامه‌ای که از قبل باز بوده را یک بار ببند و باز کن.', h('button', { class: 'btn', onclick: () => go('conns') }, 'دیدن اتصال‌ها'));
+}
+function appPicker() {
+  const q = ui.appSearch.trim().toLowerCase();
+  const { apps } = S.settings;
+  const at = (a) => apps.findIndex((x) => x.path.toLowerCase() === a.path.toLowerCase());
+  const all = (appList || []).filter((a) => !q || `${a.name} ${a.path}`.toLowerCase().includes(q));
+  const row = (a) => {
+    const i = at(a);
+    return h('div', { class: 'app', title: a.path }, appIcon(a.path), h('span', { class: 'name' }, h('span', { class: 'cut' }, h('bdi', null, a.name)), h('span', { class: 'sub cut ltr' }, a.path.split('\\').pop())),
+      h('button', { class: `btn ${i < 0 ? 'main' : ''}`, 'aria-label': `${i < 0 ? 'افزودن' : 'برداشتن'} ${a.name}`, onclick: () => act('addApp', () => (i < 0 ? call('addApps', [a]) : call('settings', { apps: apps.filter((_, j) => j !== i) }))) }, i < 0 ? 'افزودن' : 'برداشتن'));
+  };
+  const part = (title, l) => l.length > 0 && [h('div', { class: 'part' }, title), ...l.map(row)];
+  return h('div', { id: 'picker' }, !appList ? h('p', { class: 'empty' }, 'در حال گرفتن فهرست برنامه‌ها…') : !all.length ? h('p', { class: 'empty' }, 'برنامه‌ای پیدا نشد. با «فایل برنامه» خودت نشانش بده.')
+    : h('div', null, part('همین حالا باز هستند', all.filter((a) => a.window)), part('بقیه', all.filter((a) => !a.window).slice(0, 200))));
+}
+function refreshPicker() {
+  const old = $('picker');
+  if (!old || !$('dlg').open) return;
+  const top = old.scrollTop;
+  const el = appPicker();
+  old.replaceWith(el);
+  el.scrollTop = top;
+}
+const loadApps = () => call('apps').then((l) => { appList = l; refreshPicker(); }).catch((e) => toast(e.message, true));
+function openPicker() {
+  const d = $('dlg');
+  ui.appSearch = '';
+  d.className = 'wide';
+  d.onclose = null;
+  d.replaceChildren(h('h2', null, S.settings.appMode === 'except' ? 'کدام برنامه بدون VPN بماند؟' : 'کدام برنامه از VPN برود؟'),
+    h('div', { class: 'row' }, h('div', { class: 'find' }, icon('search'), h('input', { type: 'search', id: 'appSearch', placeholder: 'نام برنامه، مثلاً Steam', 'aria-label': 'جست‌وجوی برنامه', oninput: (e) => { ui.appSearch = e.target.value; $('picker').replaceWith(appPicker()); } })),
+      h('button', { class: 'btn', title: 'یک فایل exe', onclick: () => act('addApp', () => call('pickApp')) }, icon('file'), 'فایل برنامه'), h('button', { class: 'btn', title: 'همه‌ی برنامه‌های داخل یک پوشه', onclick: () => act('addApp', () => call('pickFolder')) }, icon('folder'), 'پوشه')),
+    appPicker(), h('div', { class: 'row end' }, h('button', { class: 'btn main', onclick: () => d.close() }, 'تمام')));
+  d.showModal();
+  $('appSearch').focus();
+  loadApps(); // what is open now may differ from the last time
+}
+function appsPage() {
+  return h('div', { class: 'stack' }, head('تونل برنامه‌ها', 'کدام برنامه با VPN کار کند و کدام با اینترنت خودت.', splitHelp),
+    playCard(),
+    h('h2', null, 'چه چیزی از VPN برود؟'),
+    h('div', { class: 'opts' }, SPLIT.map(([k, t, d]) => h('button', { class: 'opt', 'aria-pressed': String(S.settings.appMode === k), onclick: () => set({ appMode: k }) }, h('b', null, t), h('span', { class: 'sub' }, d)))),
+    board(), splitStatus());
+}
+
+// ---------- rules ----------
+const RT = [['domain_suffix', 'دامنه و زیردامنه‌ها'], ['domain', 'دامنه‌ی دقیق'], ['domain_keyword', 'کلمه در دامنه'], ['ip_cidr', 'IP یا بازه'], ['port', 'پورت'], ['process_name', 'نام فایل برنامه']];
+const RA = [['proxy', 'از سرور'], ['direct', 'مستقیم'], ['block', 'مسدود']];
+/** Whether the "through a server" sites work right now, and what to do if not. */
+function sitesStatus() {
+  const { rules, sitesViaProxy } = S.settings;
+  if (!rules.some((r) => r.enabled !== false && r.action === 'proxy' && /^domain/.test(r.type))) return null;
+  const box = (ok, text, ...rest) => h('div', { class: `note ${ok ? 'ok' : ''}`, id: 'sitesStatus' }, h('span', null, text), ...rest);
+  if (S.sites.state === 'on' && sitesViaProxy) return box(true, 'سایت‌هایی که «از سرور» گذاشته‌ای همین حالا در مرورگر باز می‌شوند؛ لازم نیست VPN را وصل کنی.');
+  if (S.sites.state === 'busy') return S.state.status === 'on' && S.state.mode === 'proxy' ? null : box(false, 'برنامه‌ی دیگری پروکسی ویندوز را گرفته است، برای همین رها کنار ایستاده. آن را که خاموش کنی، این سایت‌ها خودشان راه می‌افتند.');
+  if (!sitesViaProxy) return box(false, 'این سایت‌ها فقط وقتی VPN وصل است از سرور باز می‌شوند.', h('button', { class: 'btn main push', onclick: () => set({ sitesViaProxy: true }) }, 'بدون VPN هم باز شوند'));
+  if (S.pool.status === 'off') return box(false, 'برای باز شدن بدون VPN، بخش «پروکسی» باید روشن باشد و سرور داشته باشد.', h('button', { class: 'btn main push', onclick: () => go('proxy') }, 'رفتن به پروکسی'));
+  return null;
+}
+function rulesPage() {
+  const ready = S.rulesReady.length === 3;
+  const add = async () => {
+    const value = $('rv').value.trim();
+    if (!value) { $('rv').focus(); return; }
+    await set({ rules: [...S.settings.rules, { type: $('rt').value, value, action: $('ra').value, enabled: true }] });
+    render(true);
+  };
+  const upd = (i, patch) => set({ rules: S.settings.rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
+  return h('div', { class: 'stack' }, head('سایت‌ها', 'کدام سایت از سرور باز شود، کدام مستقیم و کدام بسته باشد.', () => [
+    para('«تونل برنامه‌ها» برنامه‌ها را جدا می‌کند و این صفحه سایت‌ها را؛ روی VPN و پروکسی هر دو اثر دارد.'),
+    para('سایت‌های «از سرور» در مرورگر بدون وصل کردن VPN هم باز می‌شوند: رها به ویندوز می‌گوید فقط همین سایت‌ها را به بخش «پروکسی» بدهد. بقیه‌ی سایت‌ها دست نمی‌خورند.'),
+    terms(['از سرور', 'سایت همیشه با IP سرور باز می‌شود، چه VPN وصل باشد چه نباشد.'], ['مستقیم', 'سایت با اینترنت خودت باز می‌شود، حتی وقتی VPN وصل است.'], ['مسدود', 'سایت اصلاً باز نمی‌شود.']),
+    para(['مثال: ', ltr('instagram.com'), ' را بنویس، «از سرور» را انتخاب کن و «افزودن» را بزن. لینک کامل هم بچسبانی، خودش درستش می‌کند.'])]),
+    h('section', { class: 'card' }, toggle('bypassIran', 'سایت‌های ایرانی مستقیم باز شوند', 'سریع‌تر، و بانک‌ها IP ایران می‌بینند'), toggle('blockAds', 'مسدود کردن تبلیغات', 'دامنه‌های شناخته‌شده‌ی تبلیغ و ردیابی باز نمی‌شوند'),
+      toggle('blockQuic', 'بستن QUIC', 'اگر یوتیوب یا سایت‌های گوگل کند است، روشنش کن'),
+      h('div', { class: 'set' }, h('div', { class: 'txt' }, 'فهرست سایت‌ها', h('div', { class: 'sub' }, ready ? 'فهرست‌ها روی سیستم هستند' : 'هنوز دانلود نشده‌اند؛ تا آن موقع فقط دامنه‌های .ir شناخته می‌شوند')),
+        btn(ready ? 'refresh' : 'bring', ready ? 'به‌روزرسانی' : 'دانلود', () => act('rules', () => call('updateRules'), 'فهرست‌ها به‌روز شد'), { busy: 'rules', busyText: 'در حال دانلود…' }))),
+    h('section', { class: 'card stack' }, title('rules', 'سایت‌های خودت'), h('p', { class: 'sub' }, 'این‌ها از همه‌ی قانون‌های دیگر جلوترند و از بالا به پایین بررسی می‌شوند.'), sitesStatus(),
+      h('div', { class: 'addform' }, h('select', { id: 'rt', 'aria-label': 'نوع' }, RT.map(([v, l]) => h('option', { value: v }, l))), h('input', { type: 'text', id: 'rv', dir: 'ltr', placeholder: 'instagram.com', 'aria-label': 'مقدار', onkeydown: (e) => { if (e.key === 'Enter') add(); } }),
+        h('select', { id: 'ra', 'aria-label': 'مسیر' }, RA.map(([v, l]) => h('option', { value: v }, l))), btn('plus', 'افزودن', add, { kind: 'main' })),
+      h('div', null, S.settings.rules.map((r, i) => h('div', { class: 'rule' }, h('input', { type: 'checkbox', checked: r.enabled !== false, 'aria-label': 'فعال', onchange: (e) => upd(i, { enabled: e.target.checked }) }),
+        h('span', { class: `via ${r.action === 'proxy' ? 't' : r.action === 'direct' ? 'd' : ''}` }, Object.fromEntries(RA)[r.action]), h('span', { class: 'name' }, ltr(r.value), h('div', { class: 'sub' }, Object.fromEntries(RT)[r.type], S.sites.more[i]?.length ? h('span', { title: S.sites.more[i].join('\n') }, ' + دامنه‌های عکس و ویدیویش') : null)),
+        h('span', { class: 'push' }), iconBtn('trash', 'حذف قانون', () => set({ rules: S.settings.rules.filter((_, j) => j !== i) }))))),
+      toggle('sitesViaProxy', 'بدون VPN هم از سرور باز شوند', 'برای مرورگر و برنامه‌هایی که تنظیم پروکسی ویندوز را می‌خوانند')));
+}
+
+// ---------- dns ----------
+function dnsPage() {
+  const custom = [['custom', 'دلخواه…']];
+  return h('div', { class: 'stack' }, head('DNS', 'چه کسی نام سایت‌ها را به نشانی تبدیل کند.', () => [
+    para('DNS مثل دفترچه‌تلفن اینترنت است: نام سایت را می‌گیرد و نشانی‌اش را می‌دهد. اگر همه‌چیز درست کار می‌کند، لازم نیست به این صفحه دست بزنی.'),
+    terms(['DNS داخل تونل', 'برای سایت‌هایی که از VPN می‌روند.'], ['DNS مسیر مستقیم', 'برای سایت‌های ایرانی و هر چیزی که بدون VPN می‌رود.'], ['حالت فقط DNS', 'جای VPN را می‌گیرد؛ IP عوض نمی‌شود و فقط سایت‌های تحریم‌شده باز می‌شوند.'])]),
+    h('section', { class: 'card' }, choose('dnsRemote', 'DNS داخل تونل', 'برای سایت‌هایی که از تونل می‌روند؛ رمزنگاری‌شده', [...S.dns.remote, ...custom]),
+      S.settings.dnsRemote === 'custom' && field('dnsRemoteCustom', 'نشانی دلخواه', 'udp:// ،tls:// ،https:// یا h3://', 'https://1.1.1.1/dns-query'),
+      choose('dnsDirect', 'DNS مسیر مستقیم', 'برای سایت‌های ایرانی و پیدا کردن نشانی سرور', [...S.dns.direct, ...custom]),
+      S.settings.dnsDirect === 'custom' && field('dnsDirectCustom', 'نشانی دلخواه', '', '178.22.122.100'),
+      toggle('fakeIp', 'Fake IP', 'باز شدن سریع‌تر سایت‌ها در حالت تونل. وقتی برنامه‌ها را جدا می‌کنی خودکار روشن می‌شود.')),
+    h('section', { class: 'card' }, h('div', { class: 'row' }, h('div', null, title('dns', 'حالت فقط DNS'), h('p', { class: 'sub' }, 'بدون هیچ سروری، فقط DNS کل ویندوز عوض می‌شود. برای رفع تحریم با شکن یا الکترو خوب است.')),
+      h('button', { class: 'btn push', disabled: S.settings.mode === 'dns', onclick: () => set({ mode: 'dns' }) }, S.settings.mode === 'dns' ? 'انتخاب شده' : 'انتخاب این حالت')),
+    choose('dnsMode', 'DNS این حالت', '', [...S.dns.all, ...custom]), S.settings.dnsMode === 'custom' && field('dnsModeCustom', 'نشانی دلخواه', '', 'https://dns.example/dns-query')));
+}
+
+// ---------- warp ----------
+function warpPage() {
+  const o = (k, t, d) => h('button', { class: 'opt', disabled: !S.warp && k !== 'off', 'aria-pressed': String(S.settings.warpMode === k), onclick: () => set({ warpMode: k }) }, h('b', null, t), h('span', { class: 'sub' }, d));
+  const busy = ui.busy.has('scan');
+  return h('div', { class: 'stack' }, head('WARP', 'شبکه‌ی رایگان Cloudflare؛ تنها یا همراه کانفیگ خودت.', () => [
+    terms(['به چه درد می‌خورد؟', 'اگر سروری نداری، خودش به‌تنهایی یک VPN رایگان است. اگر داری، می‌تواند کنارش کار کند.'], ['اول WARP، بعد کانفیگ', 'وقتی IP سرورت فیلتر شده و مستقیم وصل نمی‌شود.'], ['اول کانفیگ، بعد WARP', 'وقتی سایتی IP سرورت را قبول نمی‌کند، چون سایت‌ها به‌جایش IP وارپ را می‌بینند.'], ['Endpoint', 'نشانی ورودی WARP. اگر وصل نشد، «پیدا کردن سریع‌ترین» را بزن.'])]),
+    !S.warp ? h('section', { class: 'card stack' }, h('h2', null, 'ساخت حساب'), h('p', null, 'یک حساب بی‌نام رایگان روی Cloudflare ساخته می‌شود و کلیدش فقط روی همین سیستم می‌ماند. با ساختن حساب، شرایط استفاده‌ی Cloudflare WARP را می‌پذیری.'),
+      h('div', null, h('button', { class: 'btn main', disabled: ui.busy.has('reg'), onclick: () => act('reg', () => call('warpRegister'), 'حساب WARP آماده شد') }, icon('check'), ui.busy.has('reg') ? 'در حال ساخت…' : 'می‌پذیرم، بساز')))
+      : h('section', { class: 'card' }, h('div', { class: 'set' }, h('div', { class: 'txt' }, S.warp.plus ? 'حساب WARP+' : 'حساب WARP رایگان', h('div', { class: 'sub ltr' }, S.warp.addresses[0])),
+        h('button', { class: 'btn', onclick: async () => { const k = await ask({ title: 'کلید WARP+', text: 'کلید لایسنس را از برنامه‌ی 1.1.1.1 بردار.', value: '', ok: 'ثبت' }); if (k) act('lic', () => call('warpLicense', k), 'WARP+ فعال شد'); } }, icon('key'), 'کلید WARP+'),
+        h('button', { class: 'btn main', onclick: () => act('select', () => call('select', 'warp'), 'WARP انتخاب شد') }, S.settings.selected === 'warp' ? 'سرور فعلی است' : 'اتصال فقط با WARP'),
+        iconBtn('trash', 'حذف حساب', async () => { if (await ask({ title: 'حساب WARP از این سیستم حذف شود؟', ok: 'حذف', danger: true })) call('warpRemove'); }))),
+    h('h2', null, 'همراه کانفیگ خودت'),
+    h('div', { class: 'opts' }, o('off', 'خاموش', 'فقط کانفیگ خودت'), o('before', 'اول WARP، بعد کانفیگ', 'اگر IP سرورت فیلتر است، از داخل WARP به آن می‌رسی'), o('after', 'اول کانفیگ، بعد WARP', 'سایت‌ها IP وارپ را می‌بینند، نه IP سرورت. سرور باید UDP داشته باشد. فقط برای VPN')),
+    S.warp && h('section', { class: 'card stack' }, field('warpEndpoint', 'Endpoint', 'اگر WARP وصل نمی‌شود، یکی دیگر پیدا کن. خالی یعنی پیش‌فرض.', 'engage.cloudflareclient.com:2408'),
+      h('div', { class: 'row' }, h('button', { class: 'btn', disabled: busy, onclick: () => { scan = { done: 0, total: 120, found: 0 }; act('scan', async () => { scan = { list: await call('warpScan') }; }); } }, icon('search'), busy ? 'در حال گشتن…' : 'پیدا کردن سریع‌ترین'),
+        busy && h('span', { class: 'sub', id: 'scan' }, scanText())),
+      scan?.list && (scan.list.length ? h('div', null, scan.list.map((x) => h('div', { class: 'app' }, h('span', { class: 'name ltr' }, x.endpoint), paintMs(h('span'), x.ms), h('button', { class: 'btn', onclick: () => set({ warpEndpoint: x.endpoint }) }, S.settings.warpEndpoint === x.endpoint ? 'انتخاب شده' : 'انتخاب'))))
+        : h('p', { class: 'dim' }, 'هیچ Endpointی جواب نداد؛ احتمالاً اینترنتت WARP را بسته است. حالت «اول کانفیگ، بعد WARP» را امتحان کن.'))));
+}
+const scanText = () => (scan?.total ? `${fa(scan.done)} از ${fa(scan.total)} بررسی شد، ${fa(scan.found)} مورد جواب داد` : '');
+
+// ---------- connections ----------
+function connRows() {
+  const q = ui.connSearch.trim().toLowerCase();
+  const l = (conns?.list || []).filter((c) => !q || `${c.host} ${c.app}`.toLowerCase().includes(q)).sort((a, b) => (b.up + b.down) - (a.up + a.down)).slice(0, 300);
+  if (!live()) return h('div', { class: 'card empty', id: 'conns' }, h('b', null, 'وصل نیستی'), 'بعد از اتصال، می‌بینی هر برنامه از کدام مسیر می‌رود.');
+  return h('section', { class: 'card', id: 'conns' }, l.length ? l.map((c) => h('div', { class: 'conn' }, h('span', { class: `via ${c.via === 'direct' ? 'd' : 't'}` }, c.via === 'direct' ? 'مستقیم' : c.proxy ? 'پروکسی' : 'VPN'),
+    h('span', { class: 'name' }, h('span', { class: 'cut' }, ltr(`${c.host}:${c.port}`)), h('span', { class: 'sub' }, c.app ? ltr(c.app) : 'برنامه‌ی نامشخص', c.server && [' · ', h('bdi', null, c.server)])),
+    h('span', { class: 'sub push' }, `${size(c.down)} دریافت، ${size(c.up)} ارسال`), h('span', { class: 'tools' }, iconBtn('close', 'بستن اتصال', () => call('closeConnection', c.id))))) : h('p', { class: 'empty' }, 'اتصالی نیست.'));
+}
+function connsPage() {
+  return h('div', { class: 'stack' }, head('اتصال‌ها', 'همین حالا کدام برنامه، به کجا و از کدام مسیر وصل است.', () => [
+    terms(['VPN', 'از سرور VPN رد می‌شود.'], ['پروکسی', 'از آدرس بخش «پروکسی» آمده و با سرورهای همان بخش می‌رود.'], ['مستقیم', 'با اینترنت خودت می‌رود.']), para('اگر برنامه‌ای اینجا نیست، یا الان به اینترنت وصل نیست یا اصلاً از رها رد نمی‌شود.')]),
+    h('div', { class: 'row' }, h('div', { class: 'find' }, icon('search'), h('input', { type: 'search', placeholder: 'نام برنامه یا سایت', 'aria-label': 'جست‌وجو در اتصال‌ها', value: ui.connSearch, oninput: (e) => { ui.connSearch = e.target.value; $('conns').replaceWith(connRows()); } })),
+      h('button', { class: 'btn', disabled: !live(), onclick: () => call('closeConnection').then(() => toast('همه‌ی اتصال‌ها بسته شد')) }, icon('close'), 'بستن همه')), connRows());
+}
+setInterval(async () => {
+  if (page !== 'conns' || !S || !live() || document.hidden) return;
+  conns = await call('connections').catch(() => null);
+  if (page === 'conns' && !$('conns').contains(document.activeElement)) $('conns').replaceWith(connRows());
+}, 1500);
+
+// ---------- settings, logs ----------
+function coreRow(kind, label, what) {
+  const busy = ui.busy.has(`core-${kind}`);
+  const found = newCore[kind];
+  const run = (fn, done) => act(`core-${kind}`, fn, done);
+  return h('div', { class: 'set' }, h('div', { class: 'txt' }, h('span', null, 'هسته‌ی ', ltr(`${label} ${S.cores[kind] || '?'}`)),
+    h('div', { class: 'sub' }, found ? (found.newer ? h('span', null, 'نسخه‌ی ', ltr(found.version), ` آماده است، ${size(found.size)}`) : 'تازه‌ترین نسخه را داری') : what)),
+  found?.newer ? h('button', { class: 'btn main', disabled: busy, onclick: () => run(() => call('coreUpdate', kind), 'هسته به‌روز شد').then(() => { delete newCore[kind]; render(); }) }, icon('bring'), busy ? 'در حال نصب…' : 'به‌روزرسانی هسته')
+    : h('button', { class: 'btn', disabled: busy, onclick: () => run(async () => { newCore[kind] = await call('coreCheck', kind); }) }, icon('refresh'), busy ? 'در حال بررسی…' : 'بررسی نسخه‌ی تازه'));
+}
+function settingsPage() {
+  return h('div', { class: 'stack' }, head('تنظیمات'),
+    h('section', { class: 'card' }, title('settings', 'برنامه'),
+      h('div', { class: 'set' }, h('div', { class: 'txt' }, 'ظاهر'), h('div', { class: 'seg mini', role: 'group', 'aria-label': 'ظاهر' }, [['light', 'روشن', 'sun'], ['dark', 'تیره', 'moon'], ['system', 'مثل ویندوز', 'screen']].map(([k, a, i]) => h('button', { 'aria-pressed': String(S.settings.theme === k), onclick: () => set({ theme: k }) }, icon(i), a)))), toggle('launchAtLogin', 'اجرا با روشن شدن ویندوز', 'اگر برنامه‌ای مثل کلاد یا تلگرام به پروکسی رها وصل است، روشن بماند'), toggle('startHidden', 'شروع بی‌صدا کنار ساعت'),
+      toggle('autoConnect', 'اتصال خودکار VPN هنگام باز شدن'), toggle('closeToTray', 'با بستن پنجره روشن بماند', 'از آیکن کنار ساعت می‌شود خارج شد'),
+      choose('subInterval', 'به‌روزرسانی خودکار ساب‌ها', '', [[0, 'خاموش'], [6, 'هر ۶ ساعت'], [12, 'هر ۱۲ ساعت'], [24, 'هر روز']])),
+    h('section', { class: 'card' }, title('power', 'اتصال VPN'), toggle('autoReconnect', 'اتصال دوباره‌ی خودکار', 'اگر هسته از کار افتاد تا ۵ بار تلاش می‌کند'), toggle('killSwitch', 'جلوگیری از نشت (فقط روش پروکسی سیستم)', 'اگر اتصال افتاد، پروکسی ویندوز بسته می‌ماند تا IP واقعی‌ات لو نرود')),
+    h('details', { class: 'card', open: ui.adv, ontoggle: (e) => { ui.adv = e.target.open; } }, h('summary', null, 'پیشرفته ', h('span', { class: 'sub' }, 'اگر مشکلی نداری، دست نزن')), choose('fragment', 'تکه‌تکه کردن شروع TLS', 'اگر سرور TLS وصل نمی‌شود، «سبک» و بعد «کامل» را امتحان کن', [['off', 'خاموش'], ['record', 'سبک'], ['tcp', 'کامل، کندتر']]), toggle('mux', 'Mux', 'چند اتصال در یکی؛ سرور باید از mux مدل sing-box پشتیبانی کند. روی کانفیگ‌های Xray (مثل XHTTP) اثر ندارد'),
+      choose('tunStack', 'پشته‌ی شبکه‌ی تونل', 'اگر تونل ناپایدار است عوضش کن', [['mixed', 'ترکیبی'], ['system', 'ویندوز'], ['gvisor', 'gVisor']]), field('mtu', 'MTU', 'اگر بعضی سایت‌ها نصفه باز می‌شوند، ۱۳۰۰ بگذار'),
+      toggle('strictRoute', 'مسیر سخت‌گیرانه', 'جلوی نشت DNS و IPv6 را می‌گیرد. اگر ماشین مجازی مشکل داشت خاموشش کن'), toggle('ipv6', 'IPv6', 'فقط اگر سرورت IPv6 دارد'),
+      field('testUrl', 'نشانی تست پینگ', ''), choose('logLevel', 'جزئیات گزارش', '', [['error', 'فقط خطا'], ['warn', 'هشدار'], ['info', 'معمولی'], ['debug', 'کامل']])),
+    h('section', { class: 'card' }, title('save', 'هسته و پشتیبان'),
+      coreRow('sing-box', 'sing-box', 'هسته‌ی اصلی؛ از گیت‌هاب رسمی، با بررسی امضای فایل'), coreRow('xray', 'Xray', 'برای کانفیگ‌های XHTTP، mKCP و رمزنگاری VLESS'),
+      h('div', { class: 'set' }, h('div', { class: 'txt' }, 'پشتیبان', h('div', { class: 'sub' }, 'همه‌ی سرورها و تنظیمات؛ فایلش رمزهای سرورهایت را دارد، به کسی نده')),
+        h('button', { class: 'btn', onclick: () => act('exp', () => call('exportData')).then((r) => r && toast('پشتیبان ذخیره شد')) }, icon('save'), 'ذخیره'),
+        h('button', { class: 'btn', onclick: async () => { if (await ask({ title: 'بازگرداندن پشتیبان؟', text: 'سرورها و تنظیمات فعلی جایگزین می‌شوند.', ok: 'انتخاب فایل' })) act('imp', () => call('importData')).then((r) => r && toast('پشتیبان برگردانده شد')); } }, icon('undo'), 'بازگرداندن'))),
+    h('p', { class: 'sub' }, 'رها نسخه‌ی ', ltr(S.version), '، بر پایه‌ی sing-box (GPLv3) و Xray (MPL-2.0)'));
+}
+function logsPage() {
+  const pre = h('pre', { class: 'logs', id: 'log', tabIndex: 0 });
+  call('logs').then((t) => { pre.textContent = t || 'هنوز گزارشی نیست.'; pre.scrollTop = pre.scrollHeight; });
+  return h('div', { class: 'stack' }, h('div', { class: 'row' }, h('h1', null, 'گزارش هسته'), h('button', { class: 'btn push', onclick: () => navigator.clipboard.writeText(pre.textContent).then(() => toast('گزارش کپی شد'), () => toast('کپی نشد', true)) }, icon('copy'), 'کپی')), pre);
+}
+
+// ---------- shell ----------
+const PAGES = { home: ['خانه', home], proxy: ['پروکسی', proxyPage], servers: ['سرورها', serversPage], apps: ['تونل برنامه‌ها', appsPage], rules: ['سایت‌ها', rulesPage], dns: ['DNS', dnsPage], warp: ['WARP', warpPage], conns: ['اتصال‌ها', connsPage], settings: ['تنظیمات', settingsPage], logs: ['گزارش', logsPage] };
+
+const MENU = [['', ['home']], ['VPN', ['servers', 'apps', 'rules']], ['جدا از VPN', ['proxy']], ['ابزارها', ['conns', 'dns', 'warp', 'logs']]];
+function nav() {
+  const item = (k) => h('button', { id: `nav-${k}`, 'aria-current': page === k ? 'page' : undefined, onclick: () => go(k) }, icon(k), PAGES[k][0]);
+  $('nav').replaceChildren(h('div', { class: 'brand' }, h('img', { src: 'icon.png', alt: '' }), 'رها'),
+    ...MENU.flatMap(([t, l]) => [t && h('div', { class: 'part' }, t), ...l.map(item)]).filter(Boolean), h('div', { class: 'grow' }),
+    h('div', { class: 'foot' }, item('settings'), h('button', { class: 'theme', id: 'themeBtn', onclick: () => set({ theme: isLight() ? 'dark' : 'light' }) })));
+  navState();
+}
+/** The parts of the menu that change by themselves: what is switched on, and which look comes next. */
+function navState() {
+  $('nav-home').classList.toggle('live', on());
+  $('nav-proxy').classList.toggle('live', S.pool.status === 'on' && !S.pool.note);
+  const b = $('themeBtn');
+  const label = isLight() ? 'حالت تیره' : 'حالت روشن';
+  if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label); b.replaceChildren(icon(isLight() ? 'moon' : 'sun')); }
+}
+let later = false;
+/** Rebuilds the page, but never under the user's hands while they are typing. */
+function render(force) {
+  if (!S) return;
+  const el = document.activeElement;
+  if (!force && el && $('page').contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && /text|search|number|select|textarea/.test(el.type)) { later = true; return; }
+  later = false;
+  const focus = el?.id;
+  const top = $('page').scrollTop;
+  if (page !== 'logs' || !$('log')) $('page').replaceChildren(PAGES[page][1]());
+  $('page').scrollTop = top;
+  if (focus && !force) $(focus)?.focus({ preventScroll: true });
+  // The apps page may already be asking for a bigger step that includes the reconnect.
+  $('apply').hidden = !(S.dirty && on()) || !!$('splitStatus')?.querySelector('.btn.main');
+  if (page === 'home') drawChart();
+  if (page === 'proxy') paintPool();
+  refreshPicker(); refreshAdder(); navState();
+}
+let queued = false;
+/** Several messages often arrive together; they are drawn once, and not at all while the window is hidden. */
+function renderSoon() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; render(); });
+}
+$('page').addEventListener('focusout', () => setTimeout(() => { if (later) render(); }, 60));
+function go(p) {
+  page = p;
+  $('page').replaceChildren();
+  nav(); render(true);
+  $('page').scrollTop = 0;
+}
+const isLight = () => document.documentElement.dataset.theme === 'light';
+function theme() {
+  const t = S.settings.theme;
+  document.documentElement.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : t;
+}
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (S) { theme(); navState(); drawChart(); } });
+$('applyBtn').onclick = () => call('connect').catch((e) => toast(e.message, true));
+
+function gotState(st) {
+  const was = S.state;
+  S.state = st;
+  if (st.status === 'on' && was.since !== st.since) loadIps();
+}
+window.raha.on((type, v) => {
+  if (!S) return;
+  if (type === 'snapshot') { const st = v.state; S = { ...v, state: S.state }; gotState(st); theme(); renderSoon(); }
+  if (type === 'state') { S.dirty = v.dirty; gotState(v.state); renderSoon(); }
+  if (type === 'pool') { S.pool = v.pool; S.stats = v.stats; renderSoon(); }
+  if (type === 'stats') { S.stats = v; if (page === 'proxy') paintPool(); else if (page === 'home') $('portText')?.replaceChildren(...[portText()].flat()); }
+  if (type === 'delay') { const s = S.servers.find((x) => x.id === v.id); if (s) s.delay = v.ms; const el = document.querySelector(`[data-ms="${CSS.escape(v.id)}"]`); if (el) paintMs(el, v.ms); }
+  if (type === 'scan') { scan = v; if ($('scan')) $('scan').textContent = scanText(); }
+  if (type === 'log' && $('log')) { const p = $('log'); const end = p.scrollHeight - p.scrollTop - p.clientHeight < 40; p.append(v); while (p.childNodes.length > 1200) p.firstChild.remove(); if (end) p.scrollTop = p.scrollHeight; }
+  if (type === 'traffic') {
+    S.traffic = v; history.shift(); history.push([v.down, v.up]);
+    if (page === 'home' && $('down')) { $('down').textContent = size(v.down, '/ث'); $('up').textContent = size(v.up, '/ث'); $('today').textContent = `امروز ${size(v.today || 0)}`; drawChart(); }
+  }
+});
+setInterval(() => { if (page === 'home' && S && on() && $('clock')) $('clock').textContent = clock(Date.now() - S.state.since); }, 1000);
+addEventListener('resize', drawChart);
+addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 'v' && ['servers', 'proxy'].includes(page) && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !$('dlg').open) addBy(() => call('addClipboard', page === 'proxy')); });
+
+call('snapshot').then((s) => { S = s; theme(); nav(); render(true); if (on()) loadIps(); });

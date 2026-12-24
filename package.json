@@ -1,0 +1,62 @@
+{
+  "name": "raha-vpn",
+  "productName": "Raha",
+  "version": "1.9.0",
+  "description": "V2Ray / WireGuard / WARP client for Windows, powered by sing-box and Xray",
+  "main": "src/main.js",
+  "author": "Raha",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.raha.vpn",
+    "productName": "Raha",
+    "electronDist": "node_modules/electron/dist",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/core",
+        "to": "core"
+      }
+    ],
+    "electronLanguages": [
+      "fa",
+      "en-US"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Raha-Setup-${version}.${ext}",
+      "shortcutName": "Raha",
+      "deleteAppDataOnUninstall": false
+    },
+    "portable": {
+      "artifactName": "Raha-Portable-${version}.${ext}"
+    }
+  }
+}

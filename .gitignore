@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# The cores are other projects' programs and large; README says where they come from.
+resources/core/*.exe
+resources/core/*.dll
+*.log
