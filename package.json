@@ -5,6 +5,8 @@
   "description": "V2Ray / WireGuard / WARP client for Windows, powered by sing-box and Xray",
   "main": "src/main.js",
   "author": "Raha",
+  "license": "GPL-3.0-only",
+  "repository": "github:imimz/raha",
   "private": true,
   "scripts": {
     "start": "electron .",

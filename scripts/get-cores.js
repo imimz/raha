@@ -1,0 +1,37 @@
+'use strict';
+// Puts the two cores into resources/core: the official release files, unchanged.
+// The checksums are the ones GitHub shows on the release pages; a different file is refused.
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+const CORES = [
+  { url: 'https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-windows-amd64.zip', sha256: '8cccfc8e6c8f1fe5c52095f62140b86c0b507a94b94010db4281b7dec7c27405', files: ['sing-box.exe', 'libcronet.dll'] },
+  { url: 'https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-windows-64.zip', sha256: '911102b2e68f91e38c44a54081657c25c586a1f4119a809b68e24c2e382a369d', files: ['xray.exe'] },
+];
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+const target = path.join(__dirname, '..', 'resources', 'core');
+const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+
+(async () => {
+  for (const { url, sha256: want, files } of CORES) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url}: ${res.status}`);
+    const zip = Buffer.from(await res.arrayBuffer());
+    if (sha256(zip) !== want) throw new Error(`${url}: checksum ${sha256(zip)} is not the expected ${want}`);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'raha-core-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'core.zip'), zip);
+      execFileSync(tar, ['-xf', 'core.zip'], { cwd: dir });
+      const all = fs.readdirSync(dir, { recursive: true }).map(String);
+      for (const f of files) {
+        const from = all.find((x) => path.basename(x) === f);
+        if (!from) throw new Error(`${f} is not in ${url}`);
+        fs.copyFileSync(path.join(dir, from), path.join(target, f));
+        console.log(sha256(fs.readFileSync(path.join(target, f))), f);
+      }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+})().catch((e) => { console.error(e.message); process.exitCode = 1; });

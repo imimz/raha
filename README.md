@@ -2,7 +2,52 @@
 
 # رها
 
-کلاینت V2Ray، WireGuard و WARP برای ویندوز ۱۰ و ۱۱، بر پایه‌ی هسته‌های sing-box 1.14 و Xray 26.12.
+کلاینت V2Ray، WireGuard و WARP برای ویندوز ۱۰ و ۱۱، بر پایه‌ی هسته‌های sing-box 1.14 و Xray 26.12. رایگان و متن‌باز.
+
+**[دانلود آخرین نسخه](https://github.com/imimz/raha/releases/latest)**
+
+![رها: فهرست سرورها و برنامه‌های معروف](shots/raha-1.8.1.png)
+
+## چرا می‌شود به رها اعتماد کرد؟
+
+لازم نیست حرف ما را قبول کنی؛ خودت چک کن.
+
+- **همه‌ی کد رها همین‌جاست.** چیزی پنهان نیست و هر کسی می‌تواند آن را بخواند یا خودش بسازد.
+- **فایل دانلودی را خود گیت‌هاب می‌سازد**، از روی همین کد و با [این دستورها](.github/workflows/build.yml). کنارش گواهی امضاشده‌ای هست که می‌گوید فایل از کدام نسخه‌ی کد ساخته شده.
+- **هسته‌ها دستکاری نشده‌اند.** sing-box و Xray همان فایل‌های رسمی‌اند و موقع ساخت، کد SHA-256 آن‌ها چک می‌شود ([get-cores.js](scripts/get-cores.js)).
+- **رها آمار جمع نمی‌کند** و سرور خودش، حساب کاربری یا تبلیغ ندارد.
+
+### رها به کجا وصل می‌شود؟
+
+| کجا | برای چه |
+|---|---|
+| سرورها و لینک‌های سابی که خودت اضافه کرده‌ای | کار اصلی برنامه |
+| `gstatic.com` | پینگ و سالم بودن سرورها (قابل تغییر) |
+| `cloudflare.com` | نشان دادن IP و کشور اتصال |
+| `raw.githubusercontent.com` | فهرست سایت‌های ایرانی و تبلیغات |
+| `api.github.com` و `github.com` | آپدیت هسته‌ها، وقتی خودت بزنی |
+| `cloudflareclient.com` | ساخت حساب WARP، وقتی خودت بزنی |
+| سرور DNSی که انتخاب کرده‌ای | پیدا کردن آدرس سایت‌ها |
+
+### چیزهایی که باید بدانی
+
+- سرورهایت فقط روی کامپیوتر خودت، در `%APPDATA%\raha`، ذخیره می‌شوند و رمزگذاری نشده‌اند. فایل پشتیبان را به کسی نده.
+- رها سرور نمی‌فروشد و نمی‌دهد. صاحب سروری که وصل می‌شوی می‌تواند ببیند به چه سایت‌هایی می‌روی؛ به سرور هم باید اعتماد داشته باشی.
+- فایل نصب امضای پولی ویندوز ندارد، پس SmartScreen ممکن است هشدار بدهد.
+
+### چک کردن فایل دانلودی
+
+با [GitHub CLI](https://cli.github.com):
+
+</div>
+
+```powershell
+gh attestation verify .\Raha-Setup-1.9.0.exe --repo imimz/raha
+```
+
+<div dir="rtl">
+
+یا خروجی `Get-FileHash` را با فایل `SHA256SUMS.txt` کنار همان نسخه مقایسه کن.
 
 ## شروع
 
@@ -68,13 +113,10 @@
 
 </div>
 
-The two cores are not in this repository. Before the first run, put these files in `resources/core`:
-
-- `sing-box.exe` and `libcronet.dll` from [sing-box 1.14.11](https://github.com/SagerNet/sing-box/releases/tag/v1.14.11) (`windows-amd64`)
-- `xray.exe` from [Xray-core 26.12.22](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22) (`windows-64`)
-
 ```powershell
-npm install
+npm ci
+npx install-electron
+node scripts/get-cores.js   # official sing-box and Xray files, checksum-verified
 npm start          # run from source
 npm test           # unit + end-to-end tests against local sing-box and Xray servers
 npm run dist       # installer and portable exe in dist/
@@ -94,8 +136,12 @@ The project path must be short (Windows' 260-character limit) for `npm run dist`
 | `src/lib/updates.js` | rule files and checksum-verified core updates |
 | `src/main.js`, `src/ui/` | Electron shell and interface |
 | `scripts/smoke.js` | drives the real app and takes screenshots |
+| `scripts/get-cores.js` | downloads the two cores into `resources/core` |
+| `.github/workflows/build.yml` | tests, builds and publishes on GitHub |
 
-sing-box is licensed under GPLv3 and Xray-core (unmodified, https://github.com/XTLS/Xray-core) under MPL-2.0; both licences ship next to the binaries in `resources/core`.
+Raha is free software under the [GNU GPL v3](LICENSE).
+
+sing-box is licensed under GPLv3 (unmodified, https://github.com/SagerNet/sing-box) and Xray-core (unmodified, https://github.com/XTLS/Xray-core) under MPL-2.0; both licences ship next to the binaries in `resources/core`.
 
 ## ظاهر و پینگ
 

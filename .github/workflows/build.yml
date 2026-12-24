@@ -1,0 +1,56 @@
+# Builds Raha from this source on GitHub's own machine. A version tag also publishes it,
+# with a signed statement of which commit the files were built from.
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx --no-install install-electron
+      - run: node scripts/get-cores.js
+      - run: npm test
+      - run: npm run dist -- --publish never
+      - name: Checksums
+        shell: bash
+        run: |
+          cd dist && mkdir out && mv Raha-*.exe out/ && cd out
+          sha256sum Raha-*.exe | tr -d '*' | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: raha
+          path: dist/out
+          retention-days: 7
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: raha
+          path: out
+      - name: The tag must match the version of the program
+        run: test -f "out/Raha-Setup-${GITHUB_REF_NAME#v}.exe"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*.exe
+      - run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "Raha ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
