@@ -125,6 +125,8 @@ XRAY_SRC=<source of Xray-core 26.12.22> android/scripts/core.sh arm64 arm
 android/scripts/apk.sh assembleRelease
 ```
 
+To publish it, put the signed APK in the branch `apk` and its checksum in `android/release.sha256`; the workflow adds it to the release only if the two match.
+
 The release is signed with the key named in `android/key.properties` (`file`, `alias`, `password`; never in git). Android only installs an update that has the same key.
 
 Raha is free software under the [GNU GPL v3](LICENSE).
