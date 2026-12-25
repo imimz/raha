@@ -2,7 +2,8 @@
 // Builds a complete sing-box 1.14 configuration from the app's settings.
 const net = require('net');
 const path = require('path');
-const { cleanRule, related, split } = require('./sites');
+const { appRules, cleanRule, related, split, wanted } = require('./sites');
+const { EVERY } = require('./services');
 const { isXray, xrayHosts, buildXrayConfig, USER } = require('./xray');
 
 const DNS_REMOTE = {
@@ -272,6 +273,10 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
   const toExit = (match) => (slots.length > 1
     ? slots.map((_, i) => ({ type: 'logical', mode: 'and', rules: [match, { rule_set: `slot-${i}` }], outbound: `slot-${i}` }))
     : [{ ...match, outbound: exit }]);
+  // What the well-known programs bring must leave through a server whatever the lists of Iranian sites say.
+  // The proxy section always knows all of them, so that switching a program on or off does not restart it.
+  const viaServer = pool ? EVERY : !tun && !dnsOnly ? wanted(appRules(s.proxyApps)).suffix : [];
+  if (viaServer.length) ruleSets.push({ type: 'inline', tag: 'services', rules: [{ domain_suffix: viaServer }] });
   const iranSets = !dnsOnly && s.bypassIran ? ['geosite-ir', 'geoip-ir'].filter(have) : [];
   const ads = s.blockAds && have('ads');
 
@@ -321,6 +326,7 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
     }
     for (const m of customDns.direct) dnsRules.push({ ...m, server: 'dns-direct' });
     for (const m of customDns.proxy) dnsRules.push({ ...m, server: 'dns-remote' });
+    if (viaServer.length) dnsRules.push({ rule_set: 'services', server: 'dns-remote' });
     if (s.bypassIran) {
       dnsRules.push({ domain_suffix: ['ir'], server: 'dns-direct' });
       if (iranSets.includes('geosite-ir')) dnsRules.push({ rule_set: 'geosite-ir', server: 'dns-direct' });
@@ -355,6 +361,7 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
   rules.push({ ip_is_private: true, outbound: 'direct' });
   rules.push(...custom);
   if (ads) rules.push({ rule_set: 'ads', action: 'reject' });
+  if (viaServer.length) rules.push(...toExit({ rule_set: 'services' }));
   if (!dnsOnly) {
     if (s.blockQuic) {
       rules.push(appMode === 'only'

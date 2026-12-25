@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const http = require('node:http');
 const net = require('node:net');
-const { APPS, SiteProxy, cleanRule, related, wanted, pacScript } = require('../src/lib/sites');
+const { APPS, SiteProxy, appRules, cleanRule, related, wanted, pacScript } = require('../src/lib/sites');
+const { SERVICES, EVERY, serviceOf } = require('../src/lib/services');
 const { SystemProxy, ps } = require('../src/lib/sysproxy');
 
 const rule = (value, type = 'domain_suffix', action = 'proxy') => ({ type, value, action, enabled: true });
@@ -27,6 +28,7 @@ test('a site brings the domains of its pictures along, only when it goes through
   assert.deepEqual(related(rule('notinstagram.com')), []);
   assert.deepEqual(related(rule('instagram.com', 'domain_suffix', 'direct')), []);
   assert.ok(!related(rule('instagram.com, fbcdn.net')).includes('fbcdn.net'));
+  assert.deepEqual(related(rule('hcaptcha.com')), [], 'a helper of a service does not bring the service along');
 });
 
 test('the script sends only the chosen sites to the proxy', () => {
@@ -141,4 +143,31 @@ test('the plain proxy sends chosen sites on and everything else straight out', a
     assert.equal(await tunnel('127.0.0.1:1'), '', 'a dead address closes instead of hanging');
     assert.match(await get('http://127.0.0.1:1/'), /^502/);
   } finally { s.plain.close(); web.close(); pool.close(); }
+});
+
+test('a program that is switched on leaves no part of its service outside', () => {
+  // Hosts the services' own pages name (content-security-policy, page source), December 2026.
+  const seen = {
+    instagram: 'www.instagram.com i.instagram.com graph.instagram.com edge-chat.instagram.com static.cdninstagram.com www.facebook.com connect.facebook.net edge-chat.facebook.com scontent.xx.fbcdn.net lookaside.fbsbx.com accounts.meta.com www.meta.ai muse.ai i.threads.com od.threads.net pps.whatsapp.net ipification.com oculuscdn.com',
+    whatsapp: 'web.whatsapp.com static.whatsapp.net crashlogs.whatsapp.net graph.facebook.com media.cdninstagram.com hatch.metaaivm.com whatsapp-api.arkoselabs.com meta-ohttp-relay-prod.fastly-edge.com meta.privacy-gateway.cloudflare.com',
+    spotify: 'open.spotify.com accounts.spotify.com apresolve.spotify.com spclient.wg.spotify.com gew1-dealer.g2.spotify.com i.scdn.co open.spotifycdn.com local.spotify.net',
+    discord: 'discord.com gateway.discord.gg cdn.discordapp.com media.discordapp.net router.discordapp.net latency.discord.media remote-auth-gateway.discord.gg family.k-id.com newassets.hcaptcha.com challenges.cloudflare.com',
+    tiktok: 'www.tiktok.com m.tiktok.com mon-i18n.tiktokv.com im-ws.tiktok.com libraweb16-normal-useastred.tiktokw.eu sf-tcc-config.tiktokcdn-eu.com p16.ibyteimg.com lf16.byteoversea.com',
+    chatgpt: 'chatgpt.com ws.chatgpt.com auth.openai.com cdn.oaistatic.com files.oaiusercontent.com api.oaistatsig.com challenges.cloudflare.com featuregates.org js.stripe.com',
+    claude: 'claude.ai api.anthropic.com platform.claude.com bridge.claudeusercontent.com challenges.cloudflare.com newassets.hcaptcha.com',
+    notion: 'www.notion.so app.notion.com img.notionusercontent.com desktop-release.notion-static.com embed.notion.co prod-files-secure.s3.us-west-2.amazonaws.com',
+    slack: 'app.slack.com wss-primary.slack.com a.slack-edge.com files.slack-files.com slackb.com',
+    figma: 'www.figma.com api.figma.com static.figma.com x.figma.site',
+    twitch: 'www.twitch.tv gql.twitch.tv usher.ttvnw.net static-cdn.jtvnw.net irc-ws.chat.twitch.tv x.live-video.net',
+    telegram: 'web.telegram.org t.me cdn1.telesco.pe telegram.me telegra.ph',
+  };
+  assert.deepEqual(Object.keys(seen).sort(), Object.keys(APPS).sort());
+  for (const [id, hosts] of Object.entries(seen)) {
+    const ctx = vm.createContext({}); vm.runInContext(pacScript(wanted(appRules([id])), 2080), ctx);
+    const ask = (h) => vm.runInContext(`FindProxyForURL('https://${h}/', '${h}')`, ctx);
+    for (const h of hosts.split(' ')) assert.equal(ask(h), 'PROXY 127.0.0.1:2080', `${id}: ${h}`);
+    for (const h of ['www.google.com', 'digikala.com', 'bmi.ir', 'example.com']) assert.equal(ask(h), 'DIRECT', `${id}: ${h}`);
+  }
+  for (const d of EVERY) { assert.equal(clean(d), d); assert.ok(d.split('.').length > 1 && !/^(google|amazonaws|cloudfront|akamaized|cloudflare|paypal)\.(com|net)$/.test(d), d); }
+  assert.equal(serviceOf('m.facebook.com'), 'meta'); assert.equal(serviceOf('notfacebook.com'), undefined); assert.ok(SERVICES.meta.own.length > 50);
 });

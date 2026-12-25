@@ -26,7 +26,7 @@
 
 ### کلش و بازی‌های گوگل پلی از VPN
 
-در «تونل برنامه‌ها» کنار «بازی‌های گوگل پلی» دکمه‌ی «از VPN برود» را بزن. بازی داخل شبیه‌ساز (`crosvm.exe`) اجرا می‌شود، نه در خود پنجره‌ی Google Play Games؛ برای همین رها کل پوشه‌ی برنامه را انتخاب می‌کند. بازی اگر باز بود، یک بار ببند و باز کن.
+در «تونل برنامه‌ها» از «افزودن برنامه»، «بازی‌های گوگل پلی» را اضافه کن. بازی داخل شبیه‌ساز (`crosvm.exe`) اجرا می‌شود، نه در خود پنجره‌ی Google Play Games؛ برای همین رها کل پوشه‌ی برنامه را انتخاب می‌کند. بازی اگر باز بود، یک بار ببند و باز کن.
 
 ### یک سایت از سرور، بدون وصل کردن VPN
 
@@ -38,7 +38,7 @@
 
 ### دیسکورد، اسپاتیفای و برنامه‌های معروف، بدون VPN
 
-در «پروکسی» زیر «برنامه‌های معروف» برنامه را روشن کن، بعد کامل ببندش و دوباره بازش کن. تماس صوتی و بازی از پروکسی رد نمی‌شوند و «تونل برنامه‌ها» می‌خواهند. تا Discord روشن است رها پروکسی ساده‌ی ویندوز را هم پر می‌کند، چون آپدیت‌کننده‌ی Discord فقط همان را می‌شناسد.
+در «پروکسی» زیر «برنامه‌های معروف» برنامه را روشن کن، بعد کامل ببندش و دوباره بازش کن. همه‌ی سرویس‌های همان شرکت با هم از سرور می‌روند تا هیچ‌کدام IP ایران را نبیند؛ مثلاً با اینستاگرام، فیسبوک و واتساپ و Meta هم می‌روند ([فهرست کامل](src/lib/services.js)). تماس صوتی و بازی از پروکسی رد نمی‌شوند و «تونل برنامه‌ها» می‌خواهند. تا Discord روشن است رها پروکسی ساده‌ی ویندوز را هم پر می‌کند، چون آپدیت‌کننده‌ی Discord فقط همان را می‌شناسد.
 
 ### پروکسی، جدا از VPN
 
@@ -91,6 +91,7 @@ The project path must be short (Windows' 260-character limit) for `npm run dist`
 | `src/lib/engine.js` | connect, reconnect, crash recovery, latency tests |
 | `src/lib/wg.js`, `warp.js` | WireGuard handshake probe, WARP registration and endpoint scan |
 | `src/lib/sysproxy.js` | Windows proxy, with restore of the previous value |
+| `src/lib/services.js` | every address the well-known services use |
 | `src/lib/sites.js` | the user's site rules, and the proxy script for browsers |
 | `src/lib/updates.js` | rule files and checksum-verified core updates |
 | `src/main.js`, `src/ui/` | Electron shell and interface |

@@ -147,13 +147,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
     clearInterval(load);
     await js("go('apps')");
     check('with no split there is nothing to pick', await js("!document.querySelector('.side .add')&&!$('splitStatus')")); await shot('4-apps-all');
-    if (await js('!!S.playGames')) {
-      // The last step would start a real tunnel, so here it only notes that it was reached.
-      await js("window.realSplit=startSplit;startSplit=async()=>{window.splitStarted=true};$('playCard').querySelector('.btn').click()");
-      check('one press sends the Google Play games through the VPN', await until("window.splitStarted&&S.settings.appMode==='only'&&S.settings.apps.length===1&&S.settings.apps[0].folder&&S.settings.apps[0].path===S.playGames&&!$('playCard')&&document.querySelectorAll('.side.t .app').length===1"));
-      await until("document.querySelector('.side.t .app img')"); await shot('4-apps-play');
-      await js("startSplit=realSplit;raha.call('settings',{apps:[],appMode:'all'})"); await until("$('playCard')");
-    }
+    check('nothing about Google Play on top of the page', await js("!$('page').textContent.includes('گوگل پلی')"));
     await js("document.querySelector('.head .info').click()");
     check('the "!" explains the page', await js("$('dlg').open&&$('dlg').querySelectorAll('li').length===4")); await shot('4-apps-help');
     await js("$('dlg').querySelector('.btn.main').click()");
@@ -221,11 +215,15 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
     await js("raha.call('settings',{sitesViaProxy:true})"); await until("S.sites.state==='on'");
     await js("ui.tab='apps';go('proxy')"); await js("document.querySelector('[data-known=discord]').click()");
     check('a well-known program is switched on', await until("S.settings.proxyApps.join()==='discord'") && await until("S.sites.state==='on'"));
-    await fx.sleep(1200); const plain = await winProxy();
+    let plain = await winProxy(); for (let i = 0; i < 16 && plain.enable !== 1; i++) { await fx.sleep(500); plain = await winProxy(); }
     check('and gets the plain setting too', plain.enable === 1 && /^127\.20\.80\.1:/.test(plain.server) && (await fetch(plain.pac).then((r) => r.text())).includes('discord.gg'), JSON.stringify(plain));
     await shot('9-known');
-    check('every known program has its logo', await until("(()=>{const l=[...document.querySelectorAll('.kapp')];return l.length===S.sites.apps.length+1&&l.every(k=>k.querySelector('.logo img')?.naturalWidth>0)})()"));
+    check('every known program has its logo', await until("(()=>{const l=[...document.querySelectorAll('.kapp')];return l.length===S.sites.apps.length&&l.every(k=>k.querySelector('.logo img')?.naturalWidth>0)})()"));
     await js("$('page').scrollTop=400"); await shot('9-known-end');
+    // The real Telegram of whoever runs this must not be asked anything.
+    await js("window.realAct=act;act=(k,...a)=>k==='tg'?(window.tg=(window.tg||0)+1):realAct(k,...a);document.querySelector('[data-known=telegram]').click()");
+    check('Telegram: its pages go along and its own setting is filled in', await until("window.tg===1&&S.settings.proxyApps.join()==='discord,telegram'&&!!document.querySelector('.kapp:has([data-known=telegram]) button')"));
+    await shot('9-known-telegram'); await js("document.querySelector('[data-known=telegram]').click()"); await until("S.settings.proxyApps.join()==='discord'"); await js('act=realAct;0');
     await js("document.querySelector('[data-known=discord]').click()"); await until("!S.settings.proxyApps.length"); await fx.sleep(1200);
     check('and back', (await winProxy()).enable === 0);
     check('an unknown program is refused', await js("raha.call('settings',{proxyApps:['constructor']}).then(()=>false,()=>true)"));

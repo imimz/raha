@@ -165,7 +165,7 @@ test('in the pool every way into the tunnel is spread over the slots, and WARP s
   const { config } = build({ mode: 'pool', warpMode: 'after', selected: 'warp', apps, appMode: 'only', rules }, [vless, hy]);
   const slots = config.outbounds.filter((o) => o.type === 'selector' && /^slot/.test(o.tag));
   assert.equal(slots.length, 16); assert.ok(slots.every((o) => o.outbounds.join() === 'server-0,server-1'));
-  const ports = config.route.rule_set.filter((r) => r.type === 'inline').flatMap((r) => r.rules[0].source_port);
+  const ports = config.route.rule_set.filter((r) => /^slot-/.test(r.tag)).flatMap((r) => r.rules[0].source_port);
   assert.equal(new Set(ports).size, 65535); assert.equal(ports.length, 65535);
   assert.ok(!config.endpoints.some((e) => e.tag === 'warp'));
   assert.ok(!JSON.stringify(config.route.rules).includes('steam'), 'the app list is a matter of the VPN');
@@ -178,4 +178,17 @@ test('a pasted link works as a site rule, with the domains the site needs', () =
   const r = config.route.rules.find((x) => x.domain_suffix?.includes('instagram.com'));
   assert.equal(r.outbound, 'proxy');
   assert.ok(r.domain_suffix.includes('cdninstagram.com'));
+});
+
+test('the services of well-known programs go through a server before any list of Iranian sites is asked', () => {
+  const order = (settings) => { const { config } = build({ ...settings, bypassIran: true }, [vless]); const r = config.route.rules; const has = (x, tag) => x.rule_set === tag || x.rules?.some((y) => y.rule_set === tag);
+    return { set: config.route.rule_set.find((x) => x.tag === 'services')?.rules[0].domain_suffix, ours: r.find((x) => has(x, 'services')), before: r.findIndex((x) => has(x, 'services')) < r.findIndex((x) => has(x, 'geosite-ir')) }; };
+  // The proxy section knows all of them, whichever are switched on, so a switch never restarts it.
+  const pool = order({ mode: 'pool' }); assert.ok(pool.before); assert.notEqual(pool.ours.outbound, 'direct');
+  for (const d of ['instagram.com', 'fbsbx.com', 'ipification.com', 'scdn.co', 't.me']) assert.ok(pool.set.includes(d), d);
+  assert.deepEqual(order({ mode: 'pool', proxyApps: ['spotify'] }).set, pool.set);
+  // In "system proxy" mode the VPN carries them, and only those switched on; even with "only these apps".
+  const vpn = order({ mode: 'proxy', proxyApps: ['spotify'], appMode: 'only', apps }); assert.equal(vpn.ours.outbound, 'proxy');
+  assert.ok(vpn.set.includes('spotifycdn.com') && !vpn.set.includes('instagram.com'));
+  assert.equal(order({ mode: 'proxy' }).set, undefined); assert.equal(order({ mode: 'tun', proxyApps: ['spotify'] }).set, undefined);
 });

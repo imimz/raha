@@ -5,42 +5,35 @@ const crypto = require('crypto');
 const http = require('http');
 const net = require('net');
 const { isOurPac, isOurPlain, PLAIN_HOST } = require('./sysproxy');
+const { serviceOf, domainsOf } = require('./services');
 
-/** Pictures, video and scripts of big sites come from other domains; without them a page opens half. */
+/**
+ * Pictures, video and scripts of big sites come from other domains; without them a page opens half.
+ * The services in lib/services.js are complete there and not repeated here.
+ */
 const RELATED = {
-  'instagram.com': ['cdninstagram.com', 'fbcdn.net', 'facebook.com', 'facebook.net'],
-  'facebook.com': ['fbcdn.net', 'facebook.net', 'fb.com', 'messenger.com'],
-  'threads.net': ['threads.com', 'cdninstagram.com', 'fbcdn.net'],
-  'whatsapp.com': ['whatsapp.net', 'wa.me'],
   'youtube.com': ['youtu.be', 'ytimg.com', 'googlevideo.com', 'ggpht.com', 'youtube-nocookie.com', 'youtubei.googleapis.com'],
   'x.com': ['twitter.com', 'twimg.com', 't.co'],
   'twitter.com': ['x.com', 'twimg.com', 't.co'],
-  'telegram.org': ['t.me', 'telegram.me', 'cdn-telegram.org', 'telesco.pe'],
-  'tiktok.com': ['tiktokcdn.com', 'tiktokcdn-us.com', 'tiktokv.com', 'ttwstatic.com', 'ibytedtos.com'],
-  'discord.com': ['discord.gg', 'discordapp.com', 'discordapp.net', 'discord.media'],
-  'spotify.com': ['scdn.co', 'spotifycdn.com'],
   'netflix.com': ['nflxvideo.net', 'nflximg.net', 'nflxext.com', 'nflxso.net'],
   'reddit.com': ['redd.it', 'redditmedia.com', 'redditstatic.com'],
   'pinterest.com': ['pinimg.com'],
-  'twitch.tv': ['ttvnw.net', 'jtvnw.net', 'twitchcdn.net'],
   'soundcloud.com': ['sndcdn.com'],
   'pornhub.com': ['phncdn.com'],
-  'chatgpt.com': ['openai.com', 'oaistatic.com', 'oaiusercontent.com'],
-  'openai.com': ['chatgpt.com', 'oaistatic.com', 'oaiusercontent.com'],
-  'slack.com': ['slack-edge.com', 'slack-msgs.com', 'slackb.com', 'slack-files.com'],
-  'notion.so': ['notion.com', 'notion.site', 'notion-static.com', 'notionusercontent.com'],
-  'claude.ai': ['anthropic.com', 'claude.com', 'claudeusercontent.com'],
 };
 
 /**
- * Programs people ask for most. They follow the Windows proxy setting, so their domains are all it takes.
+ * Programs people ask for most. They follow the Windows proxy setting, so their domains are all it takes,
+ * and all of them are taken: see lib/services.js.
+ * own: has a proxy setting of its own, filled in separately; the list serves its pages in the browser.
  * plain: a part of it does not understand the script and needs the plain setting too.
  */
 const APPS = {
+  telegram: { name: 'Telegram', site: 'telegram.org', own: true, note: 'در خود تلگرام هم یک بار تأییدش کن' },
   discord: { name: 'Discord', site: 'discord.com', plain: true, note: 'چت، عکس و آپدیت؛ تماس صوتی از پروکسی رد نمی‌شود' },
   spotify: { name: 'Spotify', site: 'spotify.com' },
-  whatsapp: { name: 'WhatsApp', site: 'whatsapp.com', note: 'پیام و عکس؛ تماس از پروکسی رد نمی‌شود' },
-  instagram: { name: 'Instagram', site: 'instagram.com' },
+  whatsapp: { name: 'WhatsApp', site: 'whatsapp.com', note: 'با همه‌ی سرویس‌های متا؛ تماس از پروکسی رد نمی‌شود' },
+  instagram: { name: 'Instagram', site: 'instagram.com', note: 'با همه‌ی سرویس‌های متا؛ تماس از پروکسی رد نمی‌شود' },
   tiktok: { name: 'TikTok', site: 'tiktok.com' },
   chatgpt: { name: 'ChatGPT', site: 'chatgpt.com' },
   claude: { name: 'Claude', site: 'claude.ai' },
@@ -75,7 +68,10 @@ function cleanRule(r) {
 function related(r) {
   if (r.type !== 'domain_suffix' || r.action !== 'proxy') return [];
   const own = split(r.value);
-  const more = own.flatMap((v) => Object.entries(RELATED).find(([k]) => v === k || v.endsWith(`.${k}`))?.[1] || []);
+  const more = own.flatMap((v) => {
+    const service = serviceOf(v);
+    return service ? domainsOf(service) : Object.entries(RELATED).find(([k]) => v === k || v.endsWith(`.${k}`))?.[1] || [];
+  });
   return [...new Set(more)].filter((d) => !own.includes(d));
 }
 
@@ -216,4 +212,4 @@ class SiteProxy {
   }
 }
 
-module.exports = { APPS, SiteProxy, cleanRule, related, wanted, pacScript, split };
+module.exports = { APPS, appRules, SiteProxy, cleanRule, related, wanted, pacScript, split };

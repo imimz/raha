@@ -1,6 +1,6 @@
 'use strict';
 // The proxy section: always open, independent of the VPN, and balanced over its servers.
-const fs = require('fs'); const net = require('net'); const os = require('os');
+const fs = require('fs'); const net = require('net'); const os = require('os'); const { execFileSync } = require('child_process');
 const c = require('./fixture');
 const startXray = require('./xray-server');
 const { relay, relays } = require('./relay');
@@ -121,4 +121,21 @@ test('waking up closes dead connections', async () => {
   await Promise.all([e.wake(), p.wake()]);
   assert.deepEqual(await Promise.all(slow), [null, null]);
   assert.equal(await curl(p.test.settings.mixedPort, url), YES); assert.equal(await curl(e.runtime.systemPort, url), YES);
+});
+
+test('no service of a well-known program slips out beside the server, even if a list calls it Iranian', async () => {
+  const { SERVICES } = require('../src/lib/services');
+  const src = c.path.join(c.dir, 'ir.json'); const srs = c.path.join(c.dir, 'ir.srs');
+  const hosts = Object.values(SERVICES).flatMap((s) => [s.own[0], s.own.at(-1), s.also[0]]).filter(Boolean).map((d) => `x-raha-test.${d}`); // names that do not exist
+  fs.writeFileSync(src, JSON.stringify({ version: 1, rules: [{ domain_suffix: ['iranian.invalid', ...hosts] }] }));
+  execFileSync(c.corePath, ['rule-set', 'compile', src, '-o', srs]);
+  const r = await relay('leak');
+  const p = makePool('leak', [r.srv], { mixedPort: await freePort(), bypassIran: true, logLevel: 'info' });
+  p.ruleFiles = () => ({ 'geosite-ir': srs });
+  await p.sync(); assert.ok(await ready(p));
+  await Promise.all([...hosts, 'iranian.invalid'].map((h) => curl(p.test.settings.mixedPort, `http://${h}:9/`)));
+  const direct = (h) => new RegExp(`outbound/direct\\[direct\\]: outbound connection to ${h.replaceAll('.', '\\.')}:9`).test(p.logs);
+  const viaServer = (h) => new RegExp(`outbound/(?!direct)[^\\n]*outbound connection to ${h.replaceAll('.', '\\.')}:9`).test(p.logs);
+  assert.ok(await until(() => direct('iranian.invalid')), 'the list itself works');
+  for (const h of hosts) { assert.ok(!direct(h), `${h} went out directly`); assert.ok(viaServer(h), `${h} did not reach the server`); }
 });

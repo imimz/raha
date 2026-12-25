@@ -120,7 +120,7 @@ const push = (type, value) => { if (win && !win.isDestroyed()) win.webContents.s
 function snapshot() {
   const mine = new Set(library.proxyServers(data));
   return {
-    settings: data.settings, subs: data.subs, state: engine.state, pool: pool.state, stats, dirty, admin, traffic, sites: { state: sites.state, more: data.settings.rules.map(related), apps: Object.entries(APPS).map(([id, { name, note }]) => ({ id, name, note })) },
+    settings: data.settings, subs: data.subs, state: engine.state, pool: pool.state, stats, dirty, admin, traffic, sites: { state: sites.state, more: data.settings.rules.map(related), apps: Object.entries(APPS).map(([id, { name, note, own }]) => ({ id, name, note, own })) },
     servers: data.servers.map((x) => { const { outbound, raw, ...s } = x; return { ...s, proxy: mine.has(x), ok: !!outbound, net: isXray({ outbound }) ? outbound.network : undefined, secure: !outbound || isSecure(outbound), unchecked: !!outbound?.tls?.insecure }; }),
     warp: data.warp && { plus: data.warp.plus, addresses: data.warp.addresses, createdAt: data.warp.createdAt },
     dns: { remote: labels(DNS_REMOTE), direct: labels(DNS_DIRECT), all: labels(DNS_ALL) },
@@ -255,7 +255,8 @@ const api = {
     if (p.poolMode === 'main' && !(p.poolMain ?? data.settings.poolMain)) p.poolMain = (pool.stats().find((m) => m.used) || library.proxyServers(data).find((s) => s.outbound && !s.off))?.id || '';
     const touched = Object.keys(p).filter((k) => JSON.stringify(p[k]) !== JSON.stringify(data.settings[k]));
     Object.assign(data.settings, p);
-    if (active() && touched.some((k) => NEEDS_RECONNECT.includes(k))) dirty = true;
+    // In "system proxy" mode the VPN itself carries the well-known programs.
+    if (active() && touched.some((k) => NEEDS_RECONNECT.includes(k) || (k === 'proxyApps' && data.settings.mode === 'proxy'))) dirty = true;
     if (touched.includes('launchAtLogin') || touched.includes('startHidden')) applyLogin();
     if (touched.includes('theme')) nativeTheme.themeSource = data.settings.theme;
     changed();

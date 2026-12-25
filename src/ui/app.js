@@ -291,18 +291,22 @@ const LOGOS = ['telegram', 'discord', 'spotify', 'whatsapp', 'instagram', 'tikto
 const logo = (id) => h('span', { class: `logo ${id}` }, LOGOS.includes(id) ? h('img', { src: `logos/${id}.svg`, alt: '', draggable: false }) : icon('apps'));
 function knownApps() {
   const { proxyApps } = S.settings;
-  const flip = (id, on) => set({ proxyApps: on ? [...proxyApps, id] : proxyApps.filter((x) => x !== id) });
+  const telegram = () => act('tg', () => call('telegramProxy'), 'در تلگرام تأییدش کن');
+  const flip = async (id, on) => {
+    await set({ proxyApps: on ? [...proxyApps, id] : proxyApps.filter((x) => x !== id) });
+    if (id === 'telegram') on ? telegram() : toast('پروکسی را در تنظیمات خود تلگرام هم خاموش کن');
+  };
   const why = proxyApps.length > 0 && (S.sites.state === 'busy' && !(S.state.status === 'on' && S.state.mode === 'proxy') ? 'برنامه‌ی دیگری پروکسی ویندوز را گرفته است؛ تا خاموشش نکنی این‌ها از سرور نمی‌روند.'
     : S.pool.status === 'off' ? 'پروکسی خاموش است؛ تا روشن نشود این‌ها از سرور نمی‌روند.' : '');
   return h('section', { class: 'card stack', id: 'known' }, title('apps', 'برنامه‌های معروف', info('برنامه‌های معروف', () => [
     para('هر کدام را روشن کنی، بدون وصل کردن VPN از سرورهای همین صفحه می‌رود. لازم نیست داخل خود برنامه چیزی تنظیم کنی.'),
     steps('برنامه را روشن کن.', 'اگر باز است، یک بار کامل ببندش (از کنار ساعت هم خارج شو) و دوباره بازش کن.'),
-    terms(['تماس صوتی و بازی', 'از پروکسی رد نمی‌شوند. برای آن‌ها «تونل برنامه‌ها» را استفاده کن.'], ['تلگرام', 'تنظیم پروکسی خودش را دارد؛ دکمه‌اش آن را پر می‌کند و خود تلگرام از تو تأیید می‌گیرد.'], ['سایت همان برنامه', 'در مرورگر هم از سرور باز می‌شود.'],
+    terms(['تماس صوتی و بازی', 'از پروکسی رد نمی‌شوند. برای آن‌ها «تونل برنامه‌ها» را استفاده کن.'], ['تلگرام', 'تنظیم پروکسی خودش را دارد؛ دکمه‌اش آن را پر می‌کند و خود تلگرام از تو تأیید می‌گیرد.'], ['همه‌ی سرویس‌هایش', 'سایت، ورود، عکس‌ها و سرویس‌های دیگر همان شرکت هم با آن از سرور می‌روند تا هیچ‌کدام IP ایران را نبیند. مثلاً با اینستاگرام، فیسبوک و واتساپ و بقیه‌ی متا هم می‌روند.'], ['تا کی؟', 'تا وقتی رها باز و پروکسی روشن است. رها را که ببندی، با اینترنت خودت می‌روند.'],
       ['Discord', 'آپدیتش فقط پروکسی ساده‌ی ویندوز را می‌شناسد، پس وقتی روشن است رها آن را هم پر می‌کند. برنامه‌های دیگر مثل قبل مستقیم می‌روند، ولی رها باید باز بماند.'])])),
-    h('p', { class: 'sub' }, 'هر کدام را روشن کنی، بدون VPN از سرورهای پروکسی می‌رود. بعدش آن برنامه را کامل ببند و باز کن.'),
+    h('p', { class: 'sub' }, 'هر کدام را روشن کنی، خودش و همه‌ی سرویس‌هایش بدون VPN از سرورهای پروکسی می‌روند. بعدش آن برنامه را کامل ببند و باز کن.'),
     why && h('div', { class: 'note', id: 'knownWhy' }, why),
-    h('div', { class: 'known' }, h('div', { class: 'kapp' }, logo('telegram'), h('span', { class: 'name' }, ltr('Telegram'), h('div', { class: 'sub' }, 'یک بار کافی است')), btn('settings', 'تنظیم کن', () => act('tg', () => call('telegramProxy'), 'در تلگرام تأییدش کن'), { kind: 'small' })),
-      S.sites.apps.map((a) => h('label', { class: 'kapp' }, logo(a.id), h('span', { class: 'name' }, ltr(a.name), a.note && h('div', { class: 'sub' }, a.note)),
+    h('div', { class: 'known' }, S.sites.apps.map((a) => h('label', { class: 'kapp' }, logo(a.id), h('span', { class: 'name' }, ltr(a.name), a.note && h('div', { class: 'sub' }, a.note)),
+        a.own && proxyApps.includes(a.id) && iconBtn('settings', 'تنظیم دوباره‌ی تلگرام', telegram),
         h('input', { type: 'checkbox', class: 'sw', 'data-known': a.id, checked: proxyApps.includes(a.id), onchange: (e) => flip(a.id, e.target.checked) })))));
 }
 const more = (id, n) => n > 150 && !ui.all.has(id) && btn('down', `نمایش ${fa(n - 150)} سرور دیگر`, () => { ui.all.add(id); render(true); });
@@ -592,30 +596,14 @@ function board() {
     col('t', 'از VPN', 'با IP سرور', appMode === 'only' ? chosen() : appMode === 'except' ? others() : rest('apps', 'همه‌ی برنامه‌ها')),
     col('d', 'اینترنت خودت', 'بدون VPN', [appMode === 'except' ? chosen() : appMode === 'only' ? others() : null, iran, appMode === 'all' && rest('home', 'شبکه‌ی خانگی', 'مودم، پرینتر، تلویزیون')]));
 }
-const hasServer = () => {
-  const { selected } = S.settings;
-  if (['auto', 'warp'].includes(selected) || S.servers.some((s) => s.id === selected)) return true;
-  go('servers'); toast('اول یک سرور اضافه یا انتخاب کن');
-  return false;
-};
 /** Everything the split still needs, in one press: the right mode, permission, and a connection. */
 async function startSplit() {
-  if (!hasServer()) return;
+  const { selected } = S.settings;
+  if (!['auto', 'warp'].includes(selected) && !S.servers.some((s) => s.id === selected)) { go('servers'); toast('اول یک سرور اضافه یا انتخاب کن'); return; }
   await act('split', async () => {
     await call('settings', { mode: 'tun' });
     await call(S.admin ? 'connect' : 'relaunchAdmin');
   });
-}
-/** Clash and the like, in one press. Gone once chosen: the board and its status line take over. */
-function playCard() {
-  const { appMode, apps } = S.settings;
-  if (!S.playGames || appMode === 'except' || (appMode === 'only' && apps.some((a) => a.path.toLowerCase() === S.playGames.toLowerCase()))) return null;
-  const start = async () => {
-    if (!hasServer()) return;
-    if (await act('play', async () => { await call('addApps', [{ name: '', path: S.playGames }]); await call('settings', { appMode: 'only' }); return true; })) await startSplit();
-  };
-  return h('div', { class: 'status', id: 'playCard' }, appIcon(S.playGames), h('p', null, h('b', null, 'بازی‌های گوگل پلی'), h('span', { class: 'sub' }, `کلش و بقیه‌ی بازی‌هایش از VPN بروند؛ برنامه‌هایی که انتخاب نکرده‌ای با اینترنت خودت می‌مانند.${S.admin ? '' : ' شاید ویندوز اجازه‌ی مدیر بخواهد.'}`)),
-    h('button', { class: 'btn main', disabled: ui.busy.has('play') || ui.busy.has('split') || busyState(), onclick: start }, icon('power'), 'از VPN برود'));
 }
 function splitStatus() {
   const { appMode, apps, mode } = S.settings;
@@ -668,7 +656,6 @@ function openPicker() {
 }
 function appsPage() {
   return h('div', { class: 'stack' }, head('تونل برنامه‌ها', 'کدام برنامه با VPN کار کند و کدام با اینترنت خودت.', splitHelp),
-    playCard(),
     h('h2', null, 'چه چیزی از VPN برود؟'),
     h('div', { class: 'opts' }, SPLIT.map(([k, t, d]) => h('button', { class: 'opt', 'aria-pressed': String(S.settings.appMode === k), onclick: () => set({ appMode: k }) }, h('b', null, t), h('span', { class: 'sub' }, d)))),
     board(), splitStatus());
@@ -710,7 +697,7 @@ function rulesPage() {
       h('div', { class: 'addform' }, h('select', { id: 'rt', 'aria-label': 'نوع' }, RT.map(([v, l]) => h('option', { value: v }, l))), h('input', { type: 'text', id: 'rv', dir: 'ltr', placeholder: 'instagram.com', 'aria-label': 'مقدار', onkeydown: (e) => { if (e.key === 'Enter') add(); } }),
         h('select', { id: 'ra', 'aria-label': 'مسیر' }, RA.map(([v, l]) => h('option', { value: v }, l))), btn('plus', 'افزودن', add, { kind: 'main' })),
       h('div', null, S.settings.rules.map((r, i) => h('div', { class: 'rule' }, h('input', { type: 'checkbox', checked: r.enabled !== false, 'aria-label': 'فعال', onchange: (e) => upd(i, { enabled: e.target.checked }) }),
-        h('span', { class: `via ${r.action === 'proxy' ? 't' : r.action === 'direct' ? 'd' : ''}` }, Object.fromEntries(RA)[r.action]), h('span', { class: 'name' }, ltr(r.value), h('div', { class: 'sub' }, Object.fromEntries(RT)[r.type], S.sites.more[i]?.length ? h('span', { title: S.sites.more[i].join('\n') }, ' + دامنه‌های عکس و ویدیویش') : null)),
+        h('span', { class: `via ${r.action === 'proxy' ? 't' : r.action === 'direct' ? 'd' : ''}` }, Object.fromEntries(RA)[r.action]), h('span', { class: 'name' }, ltr(r.value), h('div', { class: 'sub' }, Object.fromEntries(RT)[r.type], S.sites.more[i]?.length ? h('span', { title: S.sites.more[i].join('\n') }, ' + بقیه‌ی سرویس‌هایش') : null)),
         h('span', { class: 'push' }), iconBtn('trash', 'حذف قانون', () => set({ rules: S.settings.rules.filter((_, j) => j !== i) }))))),
       toggle('sitesViaProxy', 'بدون VPN هم از سرور باز شوند', 'برای مرورگر و برنامه‌هایی که تنظیم پروکسی ویندوز را می‌خوانند')));
 }
