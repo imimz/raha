@@ -2,7 +2,7 @@
 
 # رها
 
-کلاینت V2Ray، WireGuard و WARP برای ویندوز ۱۰ و ۱۱، بر پایه‌ی هسته‌های sing-box 1.14 و Xray 26.12. رایگان و متن‌باز.
+کلاینت V2Ray، WireGuard و WARP برای ویندوز ۱۰ و ۱۱ و اندروید ۷ به بالا، بر پایه‌ی هسته‌های sing-box 1.14 و Xray 26.12. رایگان و متن‌باز.
 
 **[دانلود آخرین نسخه](https://github.com/imimz/raha/releases/latest)**
 
@@ -62,6 +62,16 @@
 
 نسخه‌ی تازه که بیاید، دکمه‌ی «نسخه‌ی تازه» در منوی کنار پیدا می‌شود؛ در «تنظیمات» هم می‌شود دستی بررسی کرد. بعد از تأییدت، رها فایل را از همین صفحه‌ی گیت‌هاب دانلود می‌کند، با SHA-256 منتشرشده مقایسه می‌کند، خودش بسته می‌شود، نصب می‌کند و دوباره باز می‌شود. سرورها و تنظیمات می‌مانند. نسخه‌ی Portable هم همین‌طور جای خودش را با نسخه‌ی تازه عوض می‌کند. این دکمه از نسخه‌ی ۱.۱۰.۱ هست؛ نسخه‌های قبلی را باید یک بار دستی به‌روز کرد.
 
+## اندروید
+
+فایل `Raha-Android` را از [صفحه‌ی دانلود](https://github.com/imimz/raha/releases/latest) بگیر و نصب کن. اندروید یک بار اجازه‌ی نصب از بیرون گوگل‌پلی و یک بار اجازه‌ی VPN می‌خواهد.
+
+- **برنامه‌ها:** «فقط این‌ها» مثلاً فقط یک بازی را از VPN می‌برد؛ «همه به‌جز این‌ها» مثلاً برنامه‌ی بانک را بیرون می‌گذارد.
+- **سایت‌ها، سرورها و ساب‌ها** مثل ویندوز کار می‌کنند. فایل پشتیبان رهای ویندوز را هم می‌خواند (تنظیمات ← پشتیبان).
+- **فقط DNS** فقط پرسش‌های DNS را از خودش رد می‌کند و IP عوض نمی‌شود.
+- دکمه‌ی رها را می‌توانی به نوار تنظیمات سریع بالای گوشی اضافه کنی.
+- بخش «پروکسی» و پورت 2080 فقط در ویندوز هست.
+
 ## پشتیبانی
 
 | | |
@@ -103,8 +113,20 @@ The project path must be short (Windows' 260-character limit) for `npm run dist`
 | `scripts/smoke.js` | drives the real app and takes screenshots |
 | `scripts/update-test.js` | a real update from start to end, with test builds under another name |
 | `scripts/get-cores.js` | downloads the two cores into `resources/core` |
+| `android/web/` | the Android app's pages; `logic.js` uses the same `src/lib` as Windows |
+| `android/app/` | its VPN service, quick-settings tile and the bridge to the pages |
+| `android/core/` | the small Go layer around sing-box |
 | `.github/workflows/build.yml` | tests, builds and publishes on GitHub |
+
+The Android app needs Go 1.27, NDK r28c, JDK 17, the Android SDK 34, Gradle 8.7, and `gomobile` and `gobind` of `github.com/sagernet/gomobile` v0.1.13:
+
+```bash
+XRAY_SRC=<source of Xray-core 26.12.22> android/scripts/core.sh arm64 arm
+android/scripts/apk.sh assembleRelease
+```
+
+The release is signed with the key named in `android/key.properties` (`file`, `alias`, `password`; never in git). Android only installs an update that has the same key.
 
 Raha is free software under the [GNU GPL v3](LICENSE).
 
-sing-box is licensed under GPLv3 (unmodified, https://github.com/SagerNet/sing-box) and Xray-core (unmodified, https://github.com/XTLS/Xray-core) under MPL-2.0; both licences ship next to the binaries in `resources/core`.
+sing-box is licensed under GPLv3 (unmodified, https://github.com/SagerNet/sing-box) and Xray-core (unmodified, https://github.com/XTLS/Xray-core) under MPL-2.0; both licences ship next to the binaries in `resources/core`. The Android app contains the same versions, built from source.

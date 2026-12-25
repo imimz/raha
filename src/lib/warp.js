@@ -24,8 +24,7 @@ async function call(fetchFn, base, method, path, body, token) {
 }
 
 /** Registers a new WARP device. Only ever called from an explicit click. */
-async function register(fetchFn, base = API) {
-  const keys = generateKeys();
+async function register(fetchFn, base = API, keys = generateKeys()) {
   const r = await call(fetchFn, base, 'POST', '/reg', {
     key: keys.publicKey, install_id: '', fcm_token: '', tos: new Date().toISOString(),
     type: 'Android', model: 'PC', locale: 'en_US',

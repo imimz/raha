@@ -1,0 +1,224 @@
+package app.raha.android;
+
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.os.Build;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import app.raha.core.Core;
+import app.raha.core.Host;
+
+/** What the page (web/logic.js) can ask of the phone. Only the app's own page is ever loaded, see MainActivity. */
+final class Bridge {
+    private final MainActivity activity;
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private volatile Runner test;
+
+    Bridge(MainActivity a) { activity = a; }
+
+    @JavascriptInterface public void call(int id, String name, String args) {
+        pool.execute(() -> {
+            try {
+                Object v = answer(id, name, new JSONArray(args));
+                if (v != LATER) activity.reply(id, null, v);
+            } catch (Throwable e) { activity.reply(id, e.getMessage() == null ? e.toString() : e.getMessage(), null); }
+        });
+    }
+
+    /** The answer comes from somewhere else, such as a dialog of Android. */
+    static final Object LATER = new Object();
+
+    private Object answer(int id, String name, JSONArray a) throws Exception {
+        Context c = activity;
+        switch (name) {
+            case "load": return new JSONObject().put("data", Files.text(Files.data(c))).put("state", State.json()).put("version", version(c)).put("abi", Build.SUPPORTED_ABIS[0])
+                    .put("sdk", Build.VERSION.SDK_INT).put("rules", rules(c)).put("rulesDir", Files.rules(c).getPath()).put("core", core(c)).put("pkg", c.getPackageName());
+            case "save": Files.write(Files.data(c), a.getString(0)); return null;
+            case "saveRun": Files.write(Files.run(c), a.getString(0)); return null;
+            case "connect": activity.connect(id); return LATER;
+            case "disconnect": RahaService.stop(c); return null;
+            case "state": return State.json();
+            case "logs": return State.logs();
+            case "check": Runner.setup(c); try { Core.check(a.getString(0)); return ""; } catch (Exception e) { return String.valueOf(e.getMessage()); }
+            case "test": test(a.getJSONObject(0), a.getInt(1)); return null;
+            case "stopTest": { Runner t = test; if (t != null) t.stop(); return null; }
+            case "get": { Runner r = RahaService.running(); if (r == null || r.core() == null) throw new IOException("وصل نیست"); return r.core().get(a.getString(0), Runner.USER, a.getString(1), 10000); }
+            case "http": return http(a.getJSONObject(0));
+            case "rules": rule(c, a.getString(0), a.getString(1)); return rules(c);
+            case "apps": return apps(c);
+            case "icon": return icon(c, a.getString(0));
+            case "copy": c.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Raha", a.getString(0))); return null;
+            case "paste": activity.paste(id); return LATER;
+            case "openFile": activity.openFile(id); return LATER;
+            case "saveFile": activity.saveFile(id, a.getString(0), a.getString(1)); return LATER;
+            case "open": activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(a.getString(0)))); return null;
+            case "vpnSettings": activity.startActivity(new Intent("android.settings.VPN_SETTINGS")); return null;
+            case "wgKeys": return new JSONObject(Core.wgKeys());
+            case "wgPing": return Core.wgPing(a.getString(0));
+            case "install": Installer.run(c, a.getString(0), a.getLong(1), a.getString(2)); return null;
+            case "cancelInstall": Installer.cancel(); return null;
+            case "bars": activity.bars(a.getBoolean(0)); return null;
+            default: throw new IOException("unknown call " + name);
+        }
+    }
+
+    private static String version(Context c) throws PackageManager.NameNotFoundException { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; }
+    private static String core(Context c) throws Exception { Runner.setup(c); return Core.version(); }
+
+    private static JSONObject rules(Context c) throws JSONException {
+        JSONObject out = new JSONObject();
+        File[] l = Files.rules(c).listFiles();
+        if (l != null) for (File f : l) if (f.getName().endsWith(".srs")) out.put(f.getName().substring(0, f.getName().length() - 4), f.lastModified());
+        return out;
+    }
+
+    private static HttpURLConnection connect(JSONObject o) throws Exception {
+        URL u = new URL(o.getString("url"));
+        if (!u.getProtocol().equals("https") && !u.getProtocol().equals("http")) throw new IOException("نشانی نامعتبر است");
+        HttpURLConnection h = (HttpURLConnection) u.openConnection();
+        h.setConnectTimeout(12000);
+        h.setReadTimeout(20000);
+        h.setUseCaches(false);
+        h.setRequestMethod(o.optString("method", "GET"));
+        JSONObject headers = o.optJSONObject("headers");
+        if (headers != null) for (Iterator<String> i = headers.keys(); i.hasNext(); ) { String k = i.next(); h.setRequestProperty(k, headers.getString(k)); }
+        String body = o.optString("body", "");
+        if (!body.isEmpty()) {
+            h.setDoOutput(true);
+            h.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
+        }
+        return h;
+    }
+
+    /** In place of fetch(), which a page may not use for other sites. */
+    private static JSONObject http(JSONObject o) throws Exception {
+        HttpURLConnection h = connect(o);
+        try {
+            int status = h.getResponseCode();
+            JSONObject headers = new JSONObject();
+            for (Map.Entry<String, List<String>> e : h.getHeaderFields().entrySet()) if (e.getKey() != null) headers.put(e.getKey().toLowerCase(Locale.ROOT), e.getValue().get(0));
+            String body = "";
+            try (InputStream in = status >= 400 ? h.getErrorStream() : h.getInputStream()) {
+                if (in != null) body = new String(Files.read(in, 12_000_000), StandardCharsets.UTF_8);
+            }
+            return new JSONObject().put("status", status).put("headers", headers).put("body", body);
+        } finally { h.disconnect(); }
+    }
+
+    /** One file of the site lists; the core has to be able to read it before it replaces the old one. */
+    private static void rule(Context c, String tag, String url) throws Exception {
+        if (!tag.matches("[a-z-]+")) throw new IOException("نام نامعتبر");
+        HttpURLConnection h = connect(new JSONObject().put("url", url));
+        byte[] b;
+        try {
+            if (h.getResponseCode() != 200) throw new IOException("دانلود ناموفق بود (کد " + h.getResponseCode() + ")");
+            try (InputStream in = h.getInputStream()) { b = Files.read(in, 50_000_000); }
+        } finally { h.disconnect(); }
+        if (b.length < 4 || b[0] != 'S' || b[1] != 'R' || b[2] != 'S') throw new IOException("فایل قوانین دریافتی سالم نیست");
+        File trial = new File(c.getCacheDir(), tag + ".srs");
+        try {
+            Files.write(trial, b);
+            Runner.setup(c);
+            Core.check(new JSONObject().put("outbounds", new JSONArray().put(new JSONObject().put("type", "direct")))
+                    .put("route", new JSONObject().put("rule_set", new JSONArray().put(new JSONObject().put("type", "local").put("tag", tag).put("format", "binary").put("path", trial.getPath())))
+                            .put("rules", new JSONArray().put(new JSONObject().put("rule_set", tag).put("action", "reject")))).toString());
+        } finally { trial.delete(); }
+        Files.write(new File(Files.rules(c), tag + ".srs"), b);
+    }
+
+    /** Asks every server of this configuration once; results come one by one as "delay" messages. */
+    private void test(JSONObject run, int count) throws Exception {
+        Context c = activity.getApplicationContext();
+        Runner r = new Runner(c, run);
+        test = r;
+        try {
+            r.start(new Host() {
+                @Override public int openTun(String o) throws Exception { throw new IOException("no tunnel in a test"); }
+                @Override public void protect(int fd) throws Exception { RahaService.keepOut(fd); }
+                @Override public String networks() throws Exception { return Networks.get(c).json(); }
+                @Override public String lookup(String network, String name) throws Exception { return Networks.get(c).lookup("ip4".equals(network), name); }
+                @Override public void log(String line) { /* a dead server is not worth a line */ }
+            });
+            AtomicInteger next = new AtomicInteger();
+            Thread[] all = new Thread[Math.min(12, count)];
+            for (int t = 0; t < all.length; t++) {
+                all[t] = new Thread(() -> {
+                    for (int i; (i = next.getAndIncrement()) < count; ) {
+                        if (r.core() == null) return;
+                        int ms = r.delay("test-in", "t" + i, 7000);
+                        if (r.core() == null) return;
+                        try { State.push("delay", new JSONObject().put("i", i).put("ms", ms)); } catch (JSONException ignored) { /* cannot happen */ }
+                    }
+                }, "test");
+                all[t].start();
+            }
+            for (Thread t : all) t.join();
+        } finally { r.stop(); if (test == r) test = null; }
+    }
+
+    /** Apps with an icon in the launcher first; the others only as "system". */
+    private static JSONArray apps(Context c) throws JSONException {
+        PackageManager pm = c.getPackageManager();
+        Set<String> shown = new HashSet<>();
+        pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).forEach(r -> shown.add(r.activityInfo.packageName));
+        JSONArray out = new JSONArray();
+        for (PackageInfo p : pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)) {
+            ApplicationInfo i = p.applicationInfo;
+            if (i == null || p.packageName.equals(c.getPackageName())) continue;
+            boolean net = false;
+            if (p.requestedPermissions != null) for (String s : p.requestedPermissions) if (s.equals("android.permission.INTERNET")) { net = true; break; }
+            if (!net) continue;
+            out.put(new JSONObject().put("pkg", p.packageName).put("name", i.loadLabel(pm).toString()).put("system", !shown.contains(p.packageName)));
+        }
+        return out;
+    }
+
+    private static String icon(Context c, String pkg) {
+        try {
+            Drawable d = c.getPackageManager().getApplicationIcon(pkg);
+            Bitmap b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+            d.setBounds(0, 0, 96, 96);
+            d.draw(new Canvas(b));
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.PNG, 100, out);
+            return "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+        } catch (Exception e) { return ""; }
+    }
+
+    void close() {
+        Runner t = test;
+        if (t != null) pool.execute(t::stop);
+        pool.shutdown();
+    }
+}

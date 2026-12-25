@@ -1,0 +1,181 @@
+'use strict';
+// The Android app's logic, without a phone: a stand-in answers in its place, and the real cores judge the configurations.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('crypto');
+const fs = require('fs');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const { Logic } = require('../android/web/logic');
+const shim = require('../android/web/node');
+const { Buffer: PhoneBuffer } = shim;
+
+const CORE = path.join(__dirname, '..', 'resources', 'core');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'raha-android-'));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const UUID = 'bf000d23-0752-40b4-affe-68f7707a9661';
+const KEY = Buffer.alloc(32, 7).toString('base64');
+const LINKS = [
+  `vless://${UUID}@a.example.com:443?security=tls&type=ws&path=%2F&sni=a.example.com#A`,
+  `trojan://pass@b.example.com:443?sni=b.example.com#B`,
+  `vless://${UUID}@c.example.com:443?security=reality&pbk=${Buffer.alloc(32, 9).toString('base64url')}&type=xhttp&path=%2Fx&sni=c.example.com#C`,
+  `hysteria2://pw@d.example.com:443?sni=d.example.com#D`,
+].join('\n');
+
+let n = 0;
+/** Lets sing-box or Xray read a configuration, with the blanks filled in as Runner.java does. */
+function accepted(exe, config) {
+  const f = path.join(dir, `${n++}.json`);
+  fs.writeFileSync(f, config.replace(/"@p(\d+)"/g, (_, i) => 20000 + Number(i)).replace(/@secret/g, 'x'.repeat(32)));
+  const args = exe === 'xray.exe' ? ['run', '-test', '-c', f] : ['check', '-c', f];
+  try { execFileSync(path.join(CORE, exe), args, { stdio: 'pipe', windowsHide: true }); return ''; } catch (e) { return `${e.stderr}${e.stdout}` || e.message; }
+}
+
+async function make(data, answers = {}) {
+  const calls = []; const saved = {};
+  const phone = async (name, ...args) => {
+    calls.push([name, ...args]);
+    if (answers[name]) return answers[name](...args);
+    if (name === 'load') return { data: JSON.stringify(data || {}), state: { status: 'off' }, version: '1.0.0', core: '1', sdk: 34, pkg: 'app.raha.android', rules: {}, rulesDir: '/rules' };
+    if (name === 'check') return accepted('sing-box.exe', args[0]);
+    if (name === 'save' || name === 'saveRun') saved[name] = args[0];
+    return null;
+  };
+  const logic = await new Logic(phone).load();
+  return { logic, calls, saved, run: async () => { await logic.flush(); return saved.saveRun ? JSON.parse(saved.saveRun) : null; } };
+}
+
+test('what stands in for Node on the phone gives the same answers', () => {
+  for (const s of ['', 'a', 'سلام 🇩🇪', 'x'.repeat(55), 'x'.repeat(56), 'x'.repeat(64), 'y'.repeat(1000)]) {
+    assert.equal(shim.crypto.createHash('sha1').update(s).digest('hex'), crypto.createHash('sha1').update(s).digest('hex'));
+    const b64 = Buffer.from(s).toString('base64');
+    for (const v of [b64, b64.replace(/=+$/, ''), Buffer.from(s).toString('base64url'), `${b64}x`]) assert.equal(PhoneBuffer.from(v, 'base64').toString('utf8'), Buffer.from(v, 'base64').toString('utf8'));
+  }
+  assert.equal(PhoneBuffer.from(KEY, 'base64').toString('base64'), KEY);
+  for (const h of ['1.2.3.4', '1.2.3.256', '1.2.3', '::1', 'fe80::1', '2001:db8::1', 'a.com', '', '::ffff:1.2.3.4', ':::', '12345::']) assert.equal(shim.net.isIP(h), net.isIP(h), h);
+});
+
+test('one server, all kinds: the cores accept what the phone would start', async () => {
+  const { logic, run } = await make();
+  assert.equal((await logic.add(LINKS)).added, 4);
+  assert.equal((await logic.add(LINKS)).duplicate, 4);
+  for (const s of logic.data.servers) {
+    await logic.select(s.id);
+    const r = await run();
+    assert.equal(accepted('sing-box.exe', r.config), '', s.name);
+    if (s.name === 'C') { assert.equal(r.ports, 2); assert.equal(accepted('xray.exe', r.xray), ''); } else assert.equal(r.xray, '');
+    const c = JSON.parse(r.config);
+    assert.deepEqual(c.inbounds.map((i) => i.tag).filter((t) => t !== 'xray-dial'), ['tun-in']);
+    assert.equal(c.route.auto_detect_interface, true);
+    assert.equal(c.experimental, undefined); // no control port on the phone
+  }
+});
+
+test('automatic choice leaves out a server the core refuses', async () => {
+  const { logic, run } = await make();
+  await logic.add(LINKS);
+  const bad = logic.data.servers[1];
+  bad.outbound = { ...bad.outbound, tls: { enabled: true, utls: { enabled: true, fingerprint: 'chrome' }, reality: { enabled: true, public_key: 'nonsense' } } };
+  await logic.select('auto');
+  const r = await run();
+  assert.equal(accepted('sing-box.exe', r.config), '');
+  const group = JSON.parse(r.config).outbounds.find((o) => o.tag === 'proxy');
+  assert.equal(group.type, 'urltest');
+  assert.equal(group.outbounds.length, 3);
+});
+
+test('apps are chosen by Android, and only when there are any', async () => {
+  const { logic, run } = await make();
+  await logic.add(LINKS);
+  const tun = async () => JSON.parse((await run()).config).inbounds.find((i) => i.tag === 'tun-in');
+  logic.set({ appMode: 'only' });
+  assert.equal((await tun()).include_package, undefined);
+  logic.set({ apps: [{ name: 'Clash', pkg: 'com.supercell.clashofclans' }] });
+  assert.deepEqual((await tun()).include_package, ['com.supercell.clashofclans', 'app.raha.android']);
+  logic.set({ appMode: 'except' });
+  assert.deepEqual((await tun()).exclude_package, ['com.supercell.clashofclans']);
+  assert.throws(() => logic.set({ apps: [{ name: 'x', pkg: 'a b' }] }));
+});
+
+test('DNS only, WARP, rules and every setting give configurations the core accepts', async () => {
+  const { logic, run } = await make();
+  await logic.add(LINKS);
+  logic.data.warp = { privateKey: KEY, peerKey: KEY, addresses: ['172.16.0.2/32'], reserved: [1, 2, 3], endpoint: '162.159.192.1:2408' };
+  logic.set({ rules: [{ id: '1', type: 'domain_suffix', value: 'https://www.instagram.com/x', action: 'proxy' }, { id: '2', type: 'ip_cidr', value: '1.2.3.0/24', action: 'direct' }, { id: '3', type: 'domain_keyword', value: 'ads', action: 'block' }] });
+  assert.equal(logic.data.settings.rules[0].value, 'instagram.com');
+  for (const p of [{ mode: 'dns' }, { mode: 'dns', dnsMode: 'custom', dnsModeCustom: 'tls://1.1.1.1' }, { mode: 'tun', warpMode: 'before' }, { warpMode: 'after' }, { warpMode: 'off', selected: 'warp' },
+    { selected: 'auto', mux: true, fragment: 'record', ipv6: true, blockQuic: true, dnsDirect: 'shecan', dnsRemote: 'google' }]) {
+    logic.set(p);
+    const r = await run();
+    assert.ok(r, JSON.stringify(p));
+    assert.equal(accepted('sing-box.exe', r.config), '', JSON.stringify(p));
+    assert.equal(r.probe, logic.data.settings.mode !== 'dns');
+    assert.deepEqual(JSON.parse(r.config).inbounds[0].route_address, r.probe ? undefined : ['172.19.0.2/32']);
+  }
+});
+
+test('without a usable server there is nothing to start, and it says why', async () => {
+  const { logic, run, calls } = await make();
+  assert.equal(await run(), null);
+  await assert.rejects(logic.connect(), /سرور/);
+  assert.ok(!calls.some(([c]) => c === 'connect'));
+});
+
+test('a subscription is read, refreshed and keeps its error', async () => {
+  let status = 200;
+  const { logic } = await make(null, { http: () => ({ status, headers: { 'profile-title': 'base64:2LHZh9in', 'subscription-userinfo': 'upload=1; download=2; total=100; expire=0' }, body: Buffer.from(LINKS).toString('base64') }) });
+  await logic.add('https://sub.example.com/x');
+  const [sub] = logic.data.subs;
+  assert.equal(sub.name, 'رها'); assert.equal(logic.data.servers.length, 4); assert.equal(sub.info.total, 100);
+  status = 500;
+  assert.deepEqual(await logic.refreshAll(), { ok: 0, failed: 1 });
+  assert.match(sub.error, /500/); assert.equal(logic.data.servers.length, 4);
+  logic.removeSub(sub.id);
+  assert.equal(logic.data.servers.length, 0); assert.equal(logic.data.settings.selected, '');
+});
+
+test('delays come back to the right servers, and refused ones are marked', async () => {
+  let logic;
+  ({ logic } = await make(null, { test: async (r, count) => { assert.equal(accepted('sing-box.exe', r.config), ''); for (let i = 0; i < count; i++) logic.heard('delay', { i, ms: 100 + i }); } }));
+  await logic.add(LINKS);
+  logic.data.servers[0].outbound = { type: 'vless', server: 'x', server_port: 1, uuid: UUID, nonsense: 1 };
+  await logic.test();
+  assert.deepEqual(logic.data.servers.map((s) => s.delay), [-2, 100, 101, 102]);
+  assert.equal(logic.testing, null);
+  assert.equal(logic.removeDead('manual'), 1);
+});
+
+test('the backup of Raha for Windows can be read', async () => {
+  const windows = {
+    raha: 1, proxySplit: true, settings: { mode: 'proxy', appMode: 'only', apps: [{ name: 'x', path: 'C:\\x.exe' }], selected: 'v', bypassIran: false, mixedPort: 2080,
+      rules: [{ id: 'r', type: 'domain_suffix', value: 'x.com', action: 'proxy' }, { id: 'p', type: 'process_name', value: 'a.exe', action: 'proxy' }] },
+    subs: [{ id: 's1', url: 'https://a.b/1', name: 'one' }, { id: 'p1', url: 'https://a.b/1', name: 'one', proxy: true }, { id: 'p2', url: 'https://a.b/2', name: 'two', proxy: true }],
+    servers: LINKS.split('\n').flatMap((raw, i) => [[{ id: 'v', groupId: 'manual' }, { id: 'w', groupId: 'proxy' }], [{ id: 'x', groupId: 's1' }, { id: 'y', groupId: 'p1' }], [{ id: 'z', groupId: 'proxy', off: true }], [{ id: 'q', groupId: 'p2' }]][i].map((o) => ({ ...o, raw, name: `n${i}` }))),
+  };
+  const { logic, run } = await make();
+  await logic.restore(JSON.stringify(windows));
+  assert.deepEqual(logic.data.servers.map((s) => [s.id, s.groupId]), [['v', 'manual'], ['x', 's1'], ['z', 'manual'], ['q', 'p2']]);
+  assert.deepEqual(logic.data.subs.map((s) => [s.id, s.proxy]), [['s1', undefined], ['p2', undefined]]);
+  assert.deepEqual([logic.data.settings.mode, logic.data.settings.apps.length, logic.data.settings.bypassIran, logic.data.settings.rules.length, logic.data.settings.selected], ['tun', 0, false, 1, 'v']);
+  assert.equal(logic.data.settings.mixedPort, undefined);
+  assert.ok(await run());
+  const own = logic.backup();
+  await logic.restore(own);
+  assert.equal(logic.backup(), own);
+  await assert.rejects(logic.restore('{}'), /پشتیبان/);
+});
+
+test('a new version is offered only when it is newer and has a file for Android', async () => {
+  let body = '';
+  const { logic, calls } = await make(null, { http: () => ({ status: 200, headers: {}, body }) });
+  const sum = 'a'.repeat(64);
+  body = `${sum}  Raha-Setup-2.0.0.exe\n`; await logic.checkUpdate(); assert.equal(logic.update.state, 'none');
+  body = `${sum}  Raha-Android-1.0.0.apk\n`; await logic.checkUpdate(); assert.equal(logic.update.state, 'none');
+  body = `${'b'.repeat(64)}  Raha-Setup-1.0.10.exe\n${sum}  Raha-Android-1.0.10.apk\n`; await logic.checkUpdate();
+  assert.deepEqual([logic.update.state, logic.update.version], ['ready', '1.0.10']);
+  await logic.installUpdate();
+  assert.deepEqual(calls.find(([c]) => c === 'install').slice(1), ['https://github.com/imimz/raha/releases/download/v1.0.10/Raha-Android-1.0.10.apk', 0, sum]);
+});

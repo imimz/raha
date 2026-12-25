@@ -1,0 +1,51 @@
+import groovy.json.JsonSlurper
+
+plugins { id 'com.android.application' }
+
+// One version for both programs, from package.json.
+def raha = new JsonSlurper().parse(file('../../package.json')).version
+def n = raha.tokenize('-')[0].tokenize('.')*.toInteger()
+
+// Where the key is and its password, in a file that is never in git. Android only accepts an update signed with the same key.
+def key = new Properties()
+def keyFile = file(System.getenv('RAHA_KEY') ?: '../key.properties')
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+
+android {
+    namespace 'app.raha.android'
+    compileSdk 34
+    buildToolsVersion '34.0.0'
+    defaultConfig {
+        applicationId 'app.raha.android'
+        minSdk 24
+        targetSdk 34
+        versionCode n[0] * 10000 + n[1] * 100 + n[2]
+        versionName raha
+        // Phones only; the emulator's kind comes along with -Pemulator.
+        ndk { abiFilters(*(project.hasProperty('emulator') ? ['x86_64'] : ['arm64-v8a', 'armeabi-v7a'])) }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // Xray is a program, not a library, and has to be a real file on the phone.
+    packaging { jniLibs { useLegacyPackaging true; keepDebugSymbols += '**/*.so' } }
+    signingConfigs {
+        if (keyFile.exists()) release {
+            storeFile new File(keyFile.parentFile, key.file)
+            storePassword key.password
+            keyAlias key.alias
+            keyPassword key.password
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keyFile.exists() ? signingConfigs.release : null
+        }
+    }
+    lint { checkReleaseBuilds false }
+    dependenciesInfo { includeInApk false }
+}
+
+dependencies { implementation files('libs/core.aar') }

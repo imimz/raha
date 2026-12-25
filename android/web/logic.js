@@ -1,0 +1,393 @@
+'use strict';
+// Raha for Android without its looks: the user's data, and turning it into something the cores can run.
+// Reading links, building configurations and handling subscriptions is the same code as on Windows (src/lib).
+const { DEFAULTS: WINDOWS, DNS_REMOTE, DNS_DIRECT, DNS_ALL, parseDns, buildConfig, buildTestConfig } = require('../../src/lib/config');
+const { isXray } = require('../../src/lib/xray');
+const { cleanRule, related } = require('../../src/lib/sites');
+const library = require('../../src/lib/library');
+const warp = require('../../src/lib/warp');
+
+const DEFAULTS = {
+  ...Object.fromEntries(['appMode', 'selected', 'mtu', 'ipv6', 'dnsRemote', 'dnsRemoteCustom', 'dnsDirect', 'dnsDirectCustom', 'dnsMode', 'dnsModeCustom', 'bypassIran', 'blockAds', 'blockQuic',
+    'fragment', 'mux', 'warpMode', 'warpEndpoint', 'testUrl', 'subInterval', 'updateCheck', 'logLevel'].map((k) => [k, WINDOWS[k]])),
+  mode: 'tun', apps: [], rules: [], theme: 'system', boot: false,
+  logLevel: 'warn', // more of it costs battery, and it would name every site visited
+};
+const ENUMS = {
+  mode: ['tun', 'dns'], appMode: ['all', 'only', 'except'], fragment: ['off', 'record', 'tcp'], warpMode: ['off', 'before', 'after'], theme: ['dark', 'light', 'system'], logLevel: ['error', 'warn', 'info', 'debug'],
+};
+const RULES = {
+  'geosite-ir': 'https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/rule-set/geosite-ir.srs',
+  'geoip-ir': 'https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/rule-set/geoip-ir.srs',
+  ads: 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs',
+};
+const RELEASES = 'https://github.com/imimz/raha/releases';
+const RULE_TYPES = ['domain_suffix', 'domain', 'domain_keyword', 'ip_cidr', 'port'];
+const NEEDS_RESTART = ['mode', 'appMode', 'apps', 'mtu', 'ipv6', 'dnsRemote', 'dnsRemoteCustom', 'dnsDirect', 'dnsDirectCustom', 'dnsMode', 'dnsModeCustom', 'bypassIran', 'blockAds', 'blockQuic',
+  'fragment', 'mux', 'rules', 'warpMode', 'warpEndpoint', 'logLevel'];
+const PKG = /^[A-Za-z]\w*(\.\w+)+$/;
+
+/**
+ * @param {(name: string, ...args) => Promise<any>} phone  what only Android can do, see Bridge.java
+ * @param {(type: string, value: any) => void} tell        news for the window
+ */
+class Logic {
+  constructor(phone, tell = () => {}) {
+    Object.assign(this, { phone, tell, data: null, state: { status: 'off' }, rules: {}, dirty: false, update: { state: '' } });
+  }
+
+  async load() {
+    const got = await this.phone('load');
+    let d = {};
+    try { d = JSON.parse(got.data || '{}'); } catch { /* damaged; start afresh rather than not at all */ }
+    this.info = { version: got.version, core: got.core, sdk: got.sdk, pkg: got.pkg };
+    this.rulesDir = got.rulesDir;
+    this.rules = got.rules || {};
+    this.state = got.state;
+    this.data = { servers: [], subs: [], warp: null, readBy: '', ...d, settings: { ...DEFAULTS, ...d.settings } };
+    library.revive(this.data, { all: this.data.readBy !== got.version });
+    this.data.readBy = got.version;
+    return this;
+  }
+
+  /** Saves, and prepares what the service starts with, so that it also works without the window. */
+  changed() {
+    this.tell('changed');
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush().catch(() => {}), 250);
+  }
+
+  async flush() {
+    clearTimeout(this.timer);
+    await this.phone('save', JSON.stringify(this.data));
+    let run = '';
+    try { run = JSON.stringify(await this.prepare()); } catch { /* nothing to connect to yet */ }
+    await this.phone('saveRun', run);
+  }
+
+  set(patch) {
+    const { settings } = this.data;
+    const p = this.validate(patch);
+    const touched = Object.keys(p).filter((k) => JSON.stringify(p[k]) !== JSON.stringify(settings[k]));
+    Object.assign(settings, p);
+    if (this.active() && touched.some((k) => NEEDS_RESTART.includes(k))) this.dirty = true;
+    this.changed();
+  }
+
+  validate(patch) {
+    const out = {};
+    for (const [k, v] of Object.entries(patch)) {
+      if (!(k in DEFAULTS)) continue;
+      if (typeof v !== typeof DEFAULTS[k] || Array.isArray(v) !== Array.isArray(DEFAULTS[k]) || (ENUMS[k] && !ENUMS[k].includes(v))) throw new Error('مقدار تنظیم نامعتبر است');
+      if (k === 'mtu' && !(Number.isInteger(v) && v >= 1280 && v <= 9000)) throw new Error('MTU باید بین ۱۲۸۰ و ۹۰۰۰ باشد');
+      if (/^dns\w+Custom$/.test(k) && v.trim()) parseDns(v.trim(), 'x');
+      if (k === 'testUrl' && !library.isUrl(v)) throw new Error('نشانی تست باید با http یا https شروع شود');
+      if (k === 'warpEndpoint' && v && !/^\[?[\w.:-]+\]?:\d+$/.test(v)) throw new Error('Endpoint باید به شکل 162.159.192.1:2408 باشد');
+      if (k === 'apps' && !v.every((a) => typeof a?.name === 'string' && PKG.test(a.pkg))) throw new Error('فهرست برنامه‌ها نامعتبر است');
+      if (k === 'rules' && !v.every((r) => RULE_TYPES.includes(r.type) && ['proxy', 'direct', 'block'].includes(r.action))) throw new Error('قانون ناقص است');
+      out[k] = k === 'rules' ? v.map(cleanRule) : v;
+      if (k === 'rules' && out[k].some((r) => !String(r.value || '').trim())) throw new Error('نشانی سایت درست نیست؛ مثلاً instagram.com بنویس');
+    }
+    return out;
+  }
+
+  active() { return ['on', 'connecting'].includes(this.state.status); }
+
+  // --- what to start ---
+
+  /** Servers for this connection. With "auto", one the core refuses would stop all of them, so it is left out. */
+  async pick() {
+    const { settings: s, servers } = this.data;
+    if (s.mode === 'dns' || s.selected === 'warp') return [];
+    if (s.selected !== 'auto') {
+      const one = servers.find((x) => x.id === s.selected);
+      if (!one) throw new Error('اول یک سرور انتخاب کن');
+      if (!one.outbound) throw new Error(one.unsupported || 'این سرور پشتیبانی نمی‌شود');
+      return [one];
+    }
+    const good = await this.good(servers.filter((x) => x.outbound));
+    if (!good.length) throw new Error('هیچ سرور قابل استفاده‌ای در فهرست نیست');
+    return good;
+  }
+
+  /** Finds bad ones by halves. Remembered per server, for as long as its text stays the same. */
+  async good(list) {
+    this.known ||= new Map();
+    const ask = async (part) => {
+      if (!part.length) return;
+      const bad = await this.phone('check', this.finish(buildTestConfig({ settings: { ...DEFAULTS }, servers: part, runtime: RUNTIME(part) }), part).config.replace(/"@p\d+"/g, '1'));
+      if (!bad) for (const x of part) this.known.set(x.id, true);
+      else if (part.length === 1) this.known.set(part[0].id, false);
+      else { const mid = part.length >> 1; await ask(part.slice(0, mid)); await ask(part.slice(mid)); }
+    };
+    // Xray's servers are only a local port to sing-box; there is nothing to refuse.
+    await ask(list.filter((x) => !isXray(x) && !this.known.has(x.id)));
+    return list.filter((x) => isXray(x) || this.known.get(x.id));
+  }
+
+  serverName() {
+    const { settings: s, servers } = this.data;
+    if (s.mode === 'dns') return `فقط DNS (${s.dnsMode === 'custom' ? s.dnsModeCustom : DNS_ALL[s.dnsMode]?.label})`;
+    return s.selected === 'auto' ? 'خودکار، سریع‌ترین سرور' : s.selected === 'warp' ? 'Cloudflare WARP' : servers.find((x) => x.id === s.selected)?.name || '';
+  }
+
+  async prepare() {
+    const s = this.data.settings;
+    const servers = await this.pick();
+    const ruleFiles = Object.fromEntries(Object.keys(this.rules).map((k) => [k, `${this.rulesDir}/${k}.srs`]));
+    const runtime = { ...RUNTIME(servers), directProbePort: '@p', ruleFiles };
+    // Which apps go through the tunnel is Android's own business (below), so the core hears nothing of it.
+    const built = buildConfig({ settings: { ...s, apps: [], appMode: 'all', tunStack: 'mixed', strictRoute: false, proxyApps: [] }, servers, warp: this.data.warp, runtime });
+    const tun = built.config.inbounds.find((i) => i.type === 'tun');
+    delete tun.interface_name;
+    // With DNS only, nothing but the questions themselves has to pass through the app.
+    if (s.mode === 'dns') tun.route_address = tun.address.map((a) => a.replace(/1\/(\d+)$/, (_, n) => (n === '126' ? '2/128' : '2/32')));
+    if (s.mode !== 'dns' && s.appMode !== 'all' && s.apps.length) {
+      const list = s.apps.map((a) => a.pkg);
+      // Raha itself goes along with the chosen ones, so that it can refresh subscriptions through the tunnel.
+      if (s.appMode === 'only') tun.include_package = [...list, this.info.pkg]; else tun.exclude_package = list;
+    }
+    return {
+      ...this.finish(built, servers), name: this.serverName(), mode: s.mode, testUrl: s.testUrl, probe: s.mode !== 'dns', boot: s.boot,
+      noAnswer: s.selected === 'auto' ? 'هیچ‌کدام از سرورها جواب نمی‌دهند.' : 'سرور جواب نمی‌دهد؛ یکی دیگر را امتحان کن.',
+    };
+  }
+
+  /** The parts that are different here: no control port, and questions to the core do not need one either. */
+  finish({ config, xray }, servers) {
+    config.inbounds = config.inbounds.filter((i) => ['tun-in', 'xray-dial'].includes(i.tag));
+    delete config.experimental;
+    config.route.find_process = false;
+    config.route.auto_detect_interface = true;
+    const n = servers.filter(isXray).length;
+    return { config: JSON.stringify(config), xray: xray ? JSON.stringify(xray) : '', ports: n ? n + 1 : 0 };
+  }
+
+  async connect() {
+    this.dirty = false;
+    clearTimeout(this.timer);
+    await this.phone('save', JSON.stringify(this.data));
+    await this.phone('saveRun', JSON.stringify(await this.prepare())); // says what is missing, if something is
+    await this.phone('connect');
+    const need = [this.data.settings.bypassIran && 'geosite-ir', this.data.settings.blockAds && 'ads'].filter(Boolean);
+    if (need.some((k) => !this.rules[k])) this.wantRules = true; // once the way out is open
+  }
+
+  disconnect() { this.dirty = false; return this.phone('disconnect'); }
+
+  async select(id) {
+    const { data } = this;
+    if (!['auto', 'warp'].includes(id) && !data.servers.some((s) => s.id === id && s.outbound)) throw new Error('این سرور قابل استفاده نیست');
+    data.settings.selected = id;
+    this.changed();
+    if (this.active() && data.settings.mode !== 'dns') await this.connect();
+  }
+
+  // --- servers and subscriptions ---
+
+  async fetch(url, o = {}) {
+    const r = await this.phone('http', { url, method: o.method, headers: o.headers, body: o.body });
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, headers: r.headers, text: r.body, json: async () => JSON.parse(r.body) };
+  }
+
+  async refreshSub(sub, { fresh = false } = {}) {
+    try {
+      let res;
+      try { res = await this.fetch(sub.url, { headers: { 'User-Agent': `Raha/${this.info.version}` } }); } catch { throw new Error('سرور ساب در دسترس نیست'); }
+      if (!res.ok) throw new Error(`سرور ساب خطای ${res.status} داد`);
+      if (!fresh && !this.data.subs.includes(sub)) throw new Error('این ساب حذف شده است');
+      const before = this.data.settings.selected;
+      const r = library.applySub(this.data, sub, res.text, res.headers);
+      if (this.active() && before !== this.data.settings.selected) this.dirty = true;
+      return r;
+    } catch (e) { sub.error = e.message; throw e; } finally { if (!fresh) this.changed(); }
+  }
+
+  async refreshAll() {
+    const out = { ok: 0, failed: 0 };
+    for (const s of [...this.data.subs]) await this.refreshSub(s).then(() => out.ok++, () => out.failed++);
+    return out;
+  }
+
+  async add(text) {
+    const { urls, rest } = library.classify(text);
+    const out = { added: 0, subs: 0, duplicate: 0, errors: [] };
+    for (const url of urls) {
+      try {
+        const sub = library.newSub(this.data, url, '');
+        const r = await this.refreshSub(sub, { fresh: true });
+        if (this.data.subs.some((s) => s.id === sub.id)) continue;
+        this.data.subs.push(sub);
+        out.subs++; out.added += r.count;
+      } catch (e) { out.errors.push(e.message); }
+    }
+    if (rest.trim()) {
+      const r = library.addManual(this.data, rest);
+      out.added += r.added; out.duplicate += r.duplicate; out.errors.push(...r.errors.map((e) => e.error || String(e)));
+    }
+    this.changed();
+    if (!out.added && !out.duplicate) throw new Error(out.errors[0] || 'لینک یا کانفیگی در این متن پیدا نشد');
+    return out;
+  }
+
+  rename(kind, id, name) {
+    const x = this.data[kind].find((s) => s.id === id);
+    if (!x || !name.trim()) return;
+    x.name = name.trim().slice(0, 100);
+    if (kind === 'subs') x.renamed = true;
+    this.changed();
+  }
+  removeServer(id) { library.removeServers(this.data, (s) => s.id === id); this.changed(); }
+  removeSub(id) { this.data.subs = this.data.subs.filter((s) => s.id !== id); library.removeServers(this.data, (s) => s.groupId === id); this.changed(); }
+  removeDead(groupId) {
+    const n = this.data.servers.length;
+    library.removeServers(this.data, (s) => s.groupId === groupId && s.delay < 0);
+    this.changed();
+    return n - this.data.servers.length;
+  }
+
+  /** Asks each server once; the numbers come in one by one. */
+  async test(groupId) {
+    if (this.testing) return;
+    const all = this.data.servers.filter((s) => s.outbound && (!groupId || s.groupId === groupId));
+    this.testing = new Map(all.map((s) => [s.id, true]));
+    this.tell('changed');
+    try {
+      const good = await this.good(all);
+      for (const s of all) if (!good.includes(s)) { s.delay = -2; this.testing.delete(s.id); }
+      if (!good.length) return;
+      this.asked = good;
+      const built = buildTestConfig({ settings: this.data.settings, servers: good, runtime: RUNTIME(good) });
+      await this.phone('test', { ...this.finish(built, good), testUrl: this.data.settings.testUrl }, good.length);
+    } finally { this.testing = null; this.asked = null; this.changed(); }
+  }
+
+  // --- site rules, WARP, backup, updates ---
+
+  more(rule) { return related(rule); }
+
+  async updateRules({ quiet = false } = {}) {
+    for (const [tag, url] of Object.entries(RULES)) this.rules = await this.phone('rules', tag, url);
+    if (!quiet && this.active() && (this.data.settings.bypassIran || this.data.settings.blockAds)) this.dirty = true;
+    this.changed();
+  }
+
+  async warpRegister() {
+    const keys = await this.phone('wgKeys');
+    this.data.warp = await warp.register((u, o) => this.fetch(u, o), undefined, keys);
+    this.changed();
+  }
+  async warpLicense(key) {
+    if (!/^\w{8}-\w{8}-\w{8}$/.test(key.trim())) throw new Error('کلید باید به شکل xxxxxxxx-xxxxxxxx-xxxxxxxx باشد');
+    this.data.warp = await warp.applyLicense((u, o) => this.fetch(u, o), this.data.warp, key.trim());
+    this.changed();
+  }
+  warpRemove() {
+    this.data.warp = null;
+    if (this.data.settings.selected === 'warp') this.data.settings.selected = '';
+    this.set({ warpMode: 'off' });
+  }
+  async warpScan(onProgress) {
+    if (this.active()) throw new Error('برای جست‌وجوی Endpoint، اول VPN را قطع کن');
+    return warp.scan(this.data.warp, { onProgress, ping: async (t) => { const ms = await this.phone('wgPing', JSON.stringify({ ...t, port: Number(t.port) })); return ms < 0 ? null : ms; } });
+  }
+
+  backup() { return JSON.stringify({ raha: 1, android: true, proxySplit: true, settings: this.data.settings, servers: this.data.servers, subs: this.data.subs, warp: this.data.warp }, null, 1); }
+
+  /** Also takes the backup of Raha for Windows: its servers, subscriptions and rules; the programs there mean nothing here. */
+  async restore(text) {
+    let j;
+    try { j = JSON.parse(text); } catch { j = null; }
+    const ok = (...v) => v.every((x) => typeof x === 'string' && x);
+    if (j?.raha !== 1 || !Array.isArray(j.servers) || !Array.isArray(j.subs) || !j.servers.every((s) => ok(s?.id, s?.raw, s?.name, s?.groupId))
+      || !j.subs.every((s) => ok(s?.id, s?.name) && library.isUrl(s.url))) throw new Error('این فایل پشتیبان رها نیست');
+    const from = { ...j.settings };
+    if (!j.android) {
+      for (const k of ['apps', 'appMode', 'theme', 'mode', 'mtu', 'logLevel']) delete from[k];
+      // The proxy section of Windows has servers of its own; here there is one list, without doubles.
+      const theirs = new Set(['proxy', ...j.subs.filter((s) => s.proxy).map((s) => s.id)]);
+      const urls = new Set(j.subs.filter((s) => !s.proxy).map((s) => s.url));
+      const have = new Set(j.servers.filter((s) => !theirs.has(s.groupId)).map((s) => s.raw));
+      const keep = new Set(j.subs.filter((s) => s.proxy && !urls.has(s.url)).map((s) => s.id));
+      j.servers = j.servers.filter((s) => !theirs.has(s.groupId) || keep.has(s.groupId) || (s.groupId === 'proxy' && !have.has(s.raw)))
+        .map((s) => (s.groupId === 'proxy' ? { ...s, groupId: 'manual' } : s)).map(({ off, ...s }) => s);
+      j.subs = j.subs.filter((s) => !s.proxy || keep.has(s.id)).map(({ proxy, ...s }) => s);
+    }
+    if (Array.isArray(from.rules)) from.rules = from.rules.filter((r) => RULE_TYPES.includes(r?.type)).map(cleanRule).filter((r) => r.value);
+    const settings = this.validate(from);
+    if (this.active()) await this.disconnect();
+    Object.assign(this.data, { settings: { ...DEFAULTS, ...settings }, servers: j.servers, subs: j.subs, warp: j.warp || null });
+    library.revive(this.data, { all: true });
+    const { selected } = this.data.settings;
+    if (selected && !['auto', 'warp'].includes(selected) && !this.data.servers.some((s) => s.id === selected)) this.data.settings.selected = '';
+    this.dirty = false;
+    this.changed();
+  }
+
+  /** The release page's list of checksums says both what the newest version is and what its file must be. */
+  async checkUpdate() {
+    if (this.update.state === 'downloading') return;
+    const res = await this.fetch(`${RELEASES}/latest/download/SHA256SUMS.txt`);
+    if (!res.ok) throw new Error('صفحه‌ی نسخه‌ها در دسترس نیست');
+    this.data.updateAsked = Date.now();
+    const m = /^([0-9a-f]{64}) +\*?(Raha-Android-(\d+\.\d+\.\d+)\.apk)$/im.exec(res.text);
+    this.update = m && newer(m[3], this.info.version) ? { state: 'ready', version: m[3], sha256: m[1], url: `${RELEASES}/download/v${m[3]}/${m[2]}` } : { state: 'none' };
+    this.changed();
+  }
+  async installUpdate() {
+    if (this.update.state !== 'ready') return;
+    const u = this.update;
+    this.update = { ...u, state: 'downloading', got: 0, size: 0 };
+    this.tell('changed');
+    try { await this.phone('install', u.url, 0, u.sha256); } finally { this.update = u; this.tell('changed'); }
+  }
+
+  /** Things that are due, asked for whenever the window opens. */
+  upkeep() {
+    const { settings: s, subs } = this.data;
+    if (s.subInterval && subs.some((x) => Date.now() - x.updatedAt > s.subInterval * 3600e3)) this.refreshAll().catch(() => {});
+    if (s.updateCheck && Date.now() - (this.data.updateAsked || 0) > 12 * 3600e3) this.checkUpdate().catch(() => {});
+    const oldest = Math.min(...Object.values(this.rules));
+    if (this.state.status !== 'on') return;
+    if (this.wantRules) {
+      // The very first time: the user asked for these when connecting, so they are put to use at once.
+      this.wantRules = false;
+      this.updateRules({ quiet: true }).then(() => this.state.status === 'on' && this.connect()).catch(() => {});
+    } else if (oldest < Infinity && Date.now() - oldest > 7 * 86400e3) this.updateRules({ quiet: true }).catch(() => {}); // used from the next start on
+  }
+
+  /** News from the phone. */
+  heard(type, value) {
+    if (type === 'state') {
+      this.state = value;
+      if (value.status === 'off') this.dirty = false;
+      if (value.status === 'on' && value.delay > 0 && this.wantRules) this.upkeep();
+    } else if (type === 'delay' && this.asked) {
+      const s = this.asked[value.i];
+      const now = this.data.servers.find((x) => x.id === s.id); // a refresh may have replaced it
+      if (now) now.delay = value.ms;
+      this.testing?.delete(s.id);
+    } else if (type === 'download') Object.assign(this.update, value);
+  }
+
+  async publicIp(which) {
+    const text = await this.phone('get', which === 'direct' ? 'probe-direct' : 'probe-in', 'https://www.cloudflare.com/cdn-cgi/trace');
+    const o = Object.fromEntries(text.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+    if (!o.ip) throw new Error('IP معلوم نشد');
+    return { ip: o.ip, country: o.loc };
+  }
+}
+
+/** Ports and the password are filled in at each start, see Runner.java. */
+const RUNTIME = (servers) => {
+  const n = servers.filter(isXray).length;
+  return { clashPort: 1, clashSecret: '@secret', probePort: '@p', dialPort: '@p0', xrayPorts: Array.from({ length: n }, (_, i) => `@p${i + 1}`) };
+};
+
+const newer = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split('-')[0].split('.').map(Number));
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+
+module.exports = { Logic, DEFAULTS, RULES, RULE_TYPES, DNS_REMOTE, DNS_DIRECT, DNS_ALL, isXray, newer };

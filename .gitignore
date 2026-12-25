@@ -4,3 +4,13 @@ dist/
 resources/core/*.exe
 resources/core/*.dll
 *.log
+# Android: made by the build, and the signing key.
+android/.gradle/
+android/build/
+android/app/build/
+android/app/libs/
+android/app/src/main/jniLibs/
+android/app/src/main/assets/
+android/local.properties
+android/key.properties
+*.keystore
