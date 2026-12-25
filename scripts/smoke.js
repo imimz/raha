@@ -24,7 +24,10 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   const winProxy = () => new SystemProxy({ key }).read();
   const xr = await startXray();
   const PICK = ['xtls', 'xreality', 'kcpvmess']; // by way of Xray
+  let published = '99.1.0';
   const sub = http.createServer((q, r) => {
+    if (q.url.startsWith('/latest/')) { r.end(['Setup', 'Portable'].map((k) => `${'0'.repeat(64)}  Raha-${k}-${published}.exe\n`).join('')); return; }
+    if (q.url.startsWith('/download/')) { r.setHeader('content-length', 150e6); if (q.method === 'HEAD') r.end(); else r.write(Buffer.alloc(30e6)); return; }
     r.setHeader('subscription-userinfo', `upload=1073741824; download=21474836480; total=107374182400; expire=${Math.floor(Date.now() / 1000) + 23 * 86400}`);
     r.setHeader('profile-title', `base64:${Buffer.from('ساب آزمایشی').toString('base64')}`);
     r.end(Buffer.from(`${[...fx.servers, ...xr.servers.filter((s) => PICK.includes(s.id))].map((s) => s.raw).join('\n')}\nvless://bf000d23-0752-40b4-affe-68f7707a9661@h.example:80?type=xhttp#xhttp-open`).toString('base64'));
@@ -36,7 +39,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   // The app pauses its live lists while another window covers it; the flag keeps that out of the test.
   const child = spawn(exe, [...(packed ? [] : [root]), `--data=${data}`, `--proxy-key=${key}`, `--remote-debugging-port=${port}`,
     // Without the graphics card: where its process cannot start, taking a picture may wait forever.
-    '--disable-features=CalculateNativeWinOcclusion', '--disable-gpu', '--offscreen'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    '--disable-features=CalculateNativeWinOcclusion', '--disable-gpu', '--offscreen', `--releases=http://127.0.0.1:${sub.address().port}`], { stdio: ['ignore', 'pipe', 'pipe'] });
   let stderr = ''; child.stderr.on('data', (d) => { stderr += d; });
   let ws; let n = 0; const wait = new Map();
   const send = (method, params = {}) => new Promise((resolve, reject) => {
@@ -187,6 +190,15 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
     }
     check('every page explains itself', !small.length, small.join());
     check('ping on every page is a plain number', await js("go('servers')") === undefined && await js("[...document.querySelectorAll('.ms')].some(x=>/^\\d+ ms$/.test(x.textContent))"));
+    await js("go('settings');raha.call('updateCheck')");
+    check('a new version of Raha is announced', await until("S.update.state==='ready'&&S.update.version==='99.1.0'&&!$('updBtn').hidden&&$('updText').textContent.includes('99.1.0')")); await shot('7-update');
+    if (await js('S.update.kind')) {
+      await js("$('updBtn').click()"); check('it asks before it closes the program', await until("$('dlg').open")); await shot('7-update-ask');
+      await js("document.querySelector('#dlg .btn.main').click()");
+      check('the download shows its progress', await until("S.update.state==='downloading'&&$('updBar')?.value>=10")); await shot('7-update-download');
+      await js("[...document.querySelectorAll('#updateCard .btn')].at(-1).click()"); check('and can be cancelled', await until("S.update.state==='ready'") && !fs.existsSync(`${exe}.new`));
+    }
+    published = '1.0.0'; await js("raha.call('updateCheck')"); check('an older one is not offered', await until("S.update.state==='none'&&$('updBtn').hidden"));
     await js("go('settings')"); await js("[...document.querySelectorAll('.card')].at(-1).scrollIntoView()"); await shot('7-settings-end');
     await js("raha.call('settings',{rules:[{type:'domain_suffix',value:'example.com',action:'direct',enabled:true},{type:'port',value:'25',action:'block',enabled:true}]})");
     // The VPN holds the (test) Windows proxy here, so the sites have to wait for it.

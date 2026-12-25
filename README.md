@@ -58,6 +58,10 @@
 
 با «اشتراک با دستگاه‌های دیگر شبکه»، گوشی یا کنسول هم با IP این کامپیوتر، همان پورت، نام کاربری `raha` و رمزی که برنامه می‌سازد وصل می‌شود. از بیرون شبکه‌ی خانگی کسی نمی‌تواند وصل شود.
 
+### به‌روزرسانی
+
+نسخه‌ی تازه که بیاید، دکمه‌ی «نسخه‌ی تازه» در منوی کنار پیدا می‌شود؛ در «تنظیمات» هم می‌شود دستی بررسی کرد. بعد از تأییدت، رها فایل را از همین صفحه‌ی گیت‌هاب دانلود می‌کند، با SHA-256 منتشرشده مقایسه می‌کند، خودش بسته می‌شود، نصب می‌کند و دوباره باز می‌شود. سرورها و تنظیمات می‌مانند. نسخه‌ی Portable هم همین‌طور جای خودش را با نسخه‌ی تازه عوض می‌کند. این دکمه از نسخه‌ی ۱.۱۰.۰ هست؛ نسخه‌های قبلی را باید یک بار دستی به‌روز کرد.
+
 ## پشتیبانی
 
 | | |
@@ -91,11 +95,13 @@ The project path must be short (Windows' 260-character limit) for `npm run dist`
 | `src/lib/engine.js` | connect, reconnect, crash recovery, latency tests |
 | `src/lib/wg.js`, `warp.js` | WireGuard handshake probe, WARP registration and endpoint scan |
 | `src/lib/sysproxy.js` | Windows proxy, with restore of the previous value |
+| `src/lib/selfupdate.js` | finds, downloads and installs new versions of Raha |
 | `src/lib/services.js` | every address the well-known services use |
 | `src/lib/sites.js` | the user's site rules, and the proxy script for browsers |
 | `src/lib/updates.js` | rule files and checksum-verified core updates |
 | `src/main.js`, `src/ui/` | Electron shell and interface |
 | `scripts/smoke.js` | drives the real app and takes screenshots |
+| `scripts/update-test.js` | a real update from start to end, with test builds under another name |
 | `scripts/get-cores.js` | downloads the two cores into `resources/core` |
 | `.github/workflows/build.yml` | tests, builds and publishes on GitHub |
 

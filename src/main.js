@@ -12,6 +12,7 @@ const { APPS, SiteProxy, cleanRule, related } = require('./lib/sites');
 const { DEFAULTS, DNS_REMOTE, DNS_DIRECT, DNS_ALL, RULE_TYPES, parseDns, buildConfig } = require('./lib/config');
 const library = require('./lib/library');
 const updates = require('./lib/updates');
+const selfupdate = require('./lib/selfupdate');
 const warp = require('./lib/warp');
 const { WHOAMI, POWERSHELL, EXPLORER } = require('./lib/system');
 const { Core } = require('./lib/core');
@@ -23,6 +24,8 @@ const dataArg = argv.find((a) => a.startsWith('--data='));
 if (dataArg) app.setPath('userData', path.resolve(dataArg.slice(7)));
 // The tests let "system proxy" write to a key of their own instead of the real Windows setting.
 const proxyKey = argv.find((a) => a.startsWith('--proxy-key='))?.slice(12);
+// They also bring a release page of their own; only one on this computer is accepted.
+const releases = argv.find((a) => /^--releases=http:\/\/127\.0\.0\.1:\d+$/.test(a))?.slice(11) || selfupdate.HOME;
 app.setAppUserModelId('app.raha.vpn');
 
 if (!app.requestSingleInstanceLock()) {
@@ -114,6 +117,73 @@ async function smartFetch(url, options = {}) {
   throw last;
 }
 
+// --- new versions of Raha ---------------------------------------------------------------
+const portableFile = process.env.PORTABLE_EXECUTABLE_FILE;
+const kind = selfupdate.kindOf({ packaged: app.isPackaged, exe: process.execPath, portable: portableFile });
+const downloadDir = path.join(userDir, 'update');
+// state: '' | checking | none | ready | downloading | installing
+let update = { state: '', kind, version: '', size: 0, got: 0, checked: 0 };
+let release = null;
+let stopDownload = null;
+const setUpdate = (patch) => { update = { ...update, ...patch }; push('update', update); };
+
+async function checkUpdate() {
+  if (!['', 'none', 'ready'].includes(update.state)) return;
+  const before = update.state;
+  setUpdate({ state: 'checking' });
+  try {
+    release = await selfupdate.latest(smartFetch, kind, { home: releases });
+    const fresh = selfupdate.newer(release.version, app.getVersion());
+    setUpdate({ state: fresh ? 'ready' : 'none', version: release.version, size: release.size, checked: Date.now() });
+    if (fresh && data.updateTold !== release.version) { data.updateTold = release.version; store.save(); notify(`نسخه‌ی ${release.version} آماده است؛ از خود برنامه می‌توانی نصبش کنی`); }
+  } catch (e) { setUpdate({ state: before }); throw e; }
+}
+
+/** Downloads the new version, then closes, installs and opens again. */
+async function installUpdate() {
+  if (update.state !== 'ready' || !kind) return;
+  const target = kind === 'portable' ? `${portableFile}.new` : path.join(downloadDir, release.name);
+  stopDownload = new AbortController();
+  setUpdate({ state: 'downloading', got: 0 });
+  // At a steady pace, so that the last number is also shown when the line goes quiet.
+  let now = null;
+  const ticker = setInterval(() => { if (now) { setUpdate(now); now = null; } }, 300);
+  try {
+    selfupdate.checkSpace(path.dirname(kind === 'portable' ? portableFile : process.execPath));
+    await selfupdate.download(smartFetch, release, target, {
+      signal: stopDownload.signal,
+      onProgress: (got, size) => { now = { got, size }; },
+    });
+    clearInterval(ticker);
+    setUpdate({ state: 'installing' });
+    data.updating = { to: release.version };
+    await selfupdate.handOver({ kind, file: target, app: portableFile || process.execPath, dir: path.dirname(process.execPath), args: [...keptArgs(), ...(active() ? ['--connect'] : [])] });
+  } catch (e) {
+    clearInterval(ticker);
+    delete data.updating;
+    setUpdate({ state: 'ready', got: 0 });
+    if (stopDownload.signal.aborted) return;
+    if (['EPERM', 'EACCES', 'EROFS'].includes(e.code)) throw new Error('رها اجازه‌ی نوشتن در پوشه‌ی خودش را ندارد؛ فایلش را به پوشه‌ی دیگری ببر');
+    if (e.code === 'ENOSPC') throw new Error('جا روی دیسک تمام شد');
+    throw e;
+  }
+  quit();
+}
+
+/** What a copy that starts in place of this one has to be told again. */
+const keptArgs = () => argv.filter((a) => /^--(data|proxy-key|releases|remote-debugging-port)=|^--(offscreen|disable-gpu)$/.test(a));
+
+/** The first start after an update: did it work? Also sweeps away what a broken download left. */
+function afterUpdate() {
+  const { to } = data.updating || {};
+  if (to) {
+    delete data.updating;
+    store.save();
+    update.after = { version: to, ok: app.getVersion() === to };
+  }
+  try { fs.rmSync(downloadDir, { recursive: true, force: true }); if (portableFile) fs.rmSync(`${portableFile}.new`, { force: true }); } catch { /* next time */ }
+}
+
 // --- state shared with the window ------------------------------------------------------
 const push = (type, value) => { if (win && !win.isDestroyed()) win.webContents.send('push', type, value); };
 
@@ -122,6 +192,7 @@ function snapshot() {
   return {
     settings: data.settings, subs: data.subs, state: engine.state, pool: pool.state, stats, dirty, admin, traffic, sites: { state: sites.state, more: data.settings.rules.map(related), apps: Object.entries(APPS).map(([id, { name, note, own }]) => ({ id, name, note, own })) },
     servers: data.servers.map((x) => { const { outbound, raw, ...s } = x; return { ...s, proxy: mine.has(x), ok: !!outbound, net: isXray({ outbound }) ? outbound.network : undefined, secure: !outbound || isSecure(outbound), unchecked: !!outbound?.tls?.insecure }; }),
+    update,
     warp: data.warp && { plus: data.warp.plus, addresses: data.warp.addresses, createdAt: data.warp.createdAt },
     dns: { remote: labels(DNS_REMOTE), direct: labels(DNS_DIRECT), all: labels(DNS_ALL) },
     rulesReady: Object.keys(updates.ruleFiles(rulesDir)), version: app.getVersion(), cores: current, playGames: playGames(),
@@ -221,6 +292,7 @@ function refreshAll() {
 function upkeep() {
   const h = data.settings.subInterval;
   if (h && data.subs.some((s) => Date.now() - s.updatedAt > h * 3600e3)) refreshAll();
+  if (data.settings.updateCheck && Date.now() - update.checked > 12 * 3600e3) checkUpdate().catch(() => {});
   // The core reloads rule files by itself when they change.
   if (live() && updates.rulesAge(rulesDir) > 7) updateRules().catch(() => {});
 }
@@ -437,10 +509,15 @@ const api = {
       changed({ now: true });
     } finally { proxyReady = true; syncProxy(); if (was) reconnect(); }
   },
+  updateCheck: checkUpdate,
+  updateInstall: installUpdate,
+  updateCancel: () => stopDownload?.abort(),
+  updateSeen: () => { delete update.after; },
+  updatePage: () => shell.openExternal(selfupdate.HOME),
   relaunchAdmin: () => new Promise((resolve, reject) => {
     store.save();
-    const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
-    const args = [...(app.isPackaged ? [] : [app.getAppPath()]), ...(dataArg ? [dataArg] : []), ...(proxyKey ? [`--proxy-key=${proxyKey}`] : []), '--connect'];
+    const exe = portableFile || process.execPath;
+    const args = [...(app.isPackaged ? [] : [app.getAppPath()]), ...keptArgs(), '--connect'];
     const q = (s) => `'${s.replace(/'/g, "''")}'`;
     const list = args.map((a) => q(`"${a}"`)).join(',');
     app.releaseSingleInstanceLock();
@@ -557,7 +634,7 @@ setInterval(() => {
 // --- window, tray, life cycle -------------------------------------------------------------------
 function applyLogin() {
   if (!app.isPackaged) return;
-  app.setLoginItemSettings({ openAtLogin: data.settings.launchAtLogin, path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: data.settings.startHidden ? ['--hidden'] : [] });
+  app.setLoginItemSettings({ openAtLogin: data.settings.launchAtLogin, path: portableFile || process.execPath, args: data.settings.startHidden ? ['--hidden'] : [] });
 }
 
 function show() {
@@ -587,6 +664,7 @@ function updateTray() {
 async function quit() {
   if (quitting) return;
   quitting = true;
+  if (update.state === 'downloading') stopDownload.abort();
   try { await Promise.all([sites.stop(), engine.disconnect(), pool.stop()]); } catch { /* leaving anyway */ }
   clearTimeout(saveTimer);
   store.save();
@@ -622,6 +700,7 @@ app.on('web-contents-created', (_e, c) => c.session.setPermissionRequestHandler(
 
 app.whenReady().then(async () => {
   nativeTheme.themeSource = data.settings.theme;
+  afterUpdate();
   createWindow();
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'ui', 'tray-off.png')));
   tray.on('click', show);

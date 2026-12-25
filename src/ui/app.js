@@ -771,8 +771,51 @@ function coreRow(kind, label, what) {
   found?.newer ? h('button', { class: 'btn main', disabled: busy, onclick: () => run(() => call('coreUpdate', kind), 'هسته به‌روز شد').then(() => { delete newCore[kind]; render(); }) }, icon('bring'), busy ? 'در حال نصب…' : 'به‌روزرسانی هسته')
     : h('button', { class: 'btn', disabled: busy, onclick: () => run(async () => { newCore[kind] = await call('coreCheck', kind); }) }, icon('refresh'), busy ? 'در حال بررسی…' : 'بررسی نسخه‌ی تازه'));
 }
+// ---------- new versions ----------
+const percent = () => (S.update.size ? Math.min(100, Math.floor((S.update.got / S.update.size) * 100)) : 0);
+async function startUpdate() {
+  if (S.update.state !== 'ready') { go('settings'); return; }
+  if (!S.update.kind) { call('updatePage'); return; }
+  const yes = await ask({ title: `به‌روزرسانی به ${S.update.version}`, ok: 'دانلود و نصب',
+    text: 'دانلود که تمام شد، رها خودش بسته می‌شود، نسخه‌ی تازه را نصب می‌کند و دوباره باز می‌شود. در این یک دقیقه VPN و پروکسی قطع‌اند. سرورها و تنظیماتت می‌مانند.' });
+  if (yes) act('update', () => call('updateInstall'));
+}
+const updateText = () => {
+  const u = S.update;
+  if (u.state === 'ready') return ['نسخه‌ی ', ltr(u.version), ` آماده است${u.size ? `، ${size(u.size)}` : ''}`];
+  if (u.state === 'downloading') return [`در حال دانلود: ${size(u.got)}${u.size ? ` از ${size(u.size)}` : ''}`];
+  if (u.state === 'installing') return ['رها الان بسته می‌شود و با نسخه‌ی تازه برمی‌گردد'];
+  return [u.state === 'none' ? 'تازه‌ترین نسخه را داری' : 'نسخه‌ی تازه از گیت‌هاب گرفته می‌شود'];
+};
+function updateCard() {
+  const u = S.update;
+  return h('section', { class: 'card', id: 'updateCard' }, title('bring', 'به‌روزرسانی رها'),
+    h('div', { class: 'set' }, h('div', { class: 'txt' }, h('span', null, 'نسخه‌ی ', ltr(S.version)), h('div', { class: 'sub', id: 'updText' }, updateText()),
+      u.state === 'downloading' && h('progress', { id: 'updBar', max: 100, value: percent(), 'aria-label': 'پیشرفت دانلود' })),
+    u.state === 'downloading' ? btn('close', 'لغو', () => call('updateCancel'))
+      : u.state === 'ready' ? btn('bring', u.kind ? 'به‌روزرسانی' : 'صفحه‌ی دانلود', startUpdate, { kind: 'main' })
+        : btn('refresh', 'بررسی نسخه‌ی تازه', () => act('updcheck', () => call('updateCheck')), { busy: 'updcheck', busyText: 'در حال بررسی…', disabled: ['checking', 'installing'].includes(u.state) })),
+    toggle('updateCheck', 'خبر دادن نسخه‌ی تازه', 'روزی دو بار از گیت‌هاب می‌پرسد؛ دانلود و نصب فقط با دکمه‌ی خودت'));
+}
+/** The button in the menu, and the numbers of a running download without redrawing the page. */
+function paintUpdate() {
+  const u = S.update; const b = $('updBtn');
+  b.hidden = !['ready', 'downloading', 'installing'].includes(u.state);
+  b.replaceChildren(icon('bring'), h('span', null, u.state === 'ready' ? 'نسخه‌ی تازه' : u.state === 'installing' ? 'در حال نصب…' : `دانلود ${fa(percent())}٪`));
+  $('updText')?.replaceChildren(...updateText());
+  if ($('updBar')) $('updBar').value = percent();
+}
+/** Once, on the first start after an update. */
+function tellUpdated() {
+  const { after } = S.update;
+  if (!after) return;
+  call('updateSeen');
+  toast(after.ok ? `رها به نسخه‌ی ${after.version} به‌روز شد` : 'نسخه‌ی تازه نصب نشد؛ همان نسخه‌ی قبلی باز شد', !after.ok);
+}
+
 function settingsPage() {
   return h('div', { class: 'stack' }, head('تنظیمات'),
+    updateCard(),
     h('section', { class: 'card' }, title('settings', 'برنامه'),
       h('div', { class: 'set' }, h('div', { class: 'txt' }, 'ظاهر'), h('div', { class: 'seg mini', role: 'group', 'aria-label': 'ظاهر' }, [['light', 'روشن', 'sun'], ['dark', 'تیره', 'moon'], ['system', 'مثل ویندوز', 'screen']].map(([k, a, i]) => h('button', { 'aria-pressed': String(S.settings.theme === k), onclick: () => set({ theme: k }) }, icon(i), a)))), toggle('launchAtLogin', 'اجرا با روشن شدن ویندوز', 'اگر برنامه‌ای مثل کلاد یا تلگرام به پروکسی رها وصل است، روشن بماند'), toggle('startHidden', 'شروع بی‌صدا کنار ساعت'),
       toggle('autoConnect', 'اتصال خودکار VPN هنگام باز شدن'), toggle('closeToTray', 'با بستن پنجره روشن بماند', 'از آیکن کنار ساعت می‌شود خارج شد'),
@@ -787,7 +830,7 @@ function settingsPage() {
       h('div', { class: 'set' }, h('div', { class: 'txt' }, 'پشتیبان', h('div', { class: 'sub' }, 'همه‌ی سرورها و تنظیمات؛ فایلش رمزهای سرورهایت را دارد، به کسی نده')),
         h('button', { class: 'btn', onclick: () => act('exp', () => call('exportData')).then((r) => r && toast('پشتیبان ذخیره شد')) }, icon('save'), 'ذخیره'),
         h('button', { class: 'btn', onclick: async () => { if (await ask({ title: 'بازگرداندن پشتیبان؟', text: 'سرورها و تنظیمات فعلی جایگزین می‌شوند.', ok: 'انتخاب فایل' })) act('imp', () => call('importData')).then((r) => r && toast('پشتیبان برگردانده شد')); } }, icon('undo'), 'بازگرداندن'))),
-    h('p', { class: 'sub' }, 'رها نسخه‌ی ', ltr(S.version), '، بر پایه‌ی sing-box (GPLv3) و Xray (MPL-2.0)'));
+    h('p', { class: 'sub' }, 'رها بر پایه‌ی sing-box (GPLv3) و Xray (MPL-2.0)'));
 }
 function logsPage() {
   const pre = h('pre', { class: 'logs', id: 'log', tabIndex: 0 });
@@ -802,12 +845,13 @@ const MENU = [['', ['home']], ['VPN', ['servers', 'apps', 'rules']], ['جدا ا
 function nav() {
   const item = (k) => h('button', { id: `nav-${k}`, 'aria-current': page === k ? 'page' : undefined, onclick: () => go(k) }, icon(k), PAGES[k][0]);
   $('nav').replaceChildren(h('div', { class: 'brand' }, h('img', { src: 'icon.png', alt: '' }), 'رها'),
-    ...MENU.flatMap(([t, l]) => [t && h('div', { class: 'part' }, t), ...l.map(item)]).filter(Boolean), h('div', { class: 'grow' }),
+    ...MENU.flatMap(([t, l]) => [t && h('div', { class: 'part' }, t), ...l.map(item)]).filter(Boolean), h('div', { class: 'grow' }), h('button', { id: 'updBtn', class: 'upd', hidden: true, onclick: startUpdate }),
     h('div', { class: 'foot' }, item('settings'), h('button', { class: 'theme', id: 'themeBtn', onclick: () => set({ theme: isLight() ? 'dark' : 'light' }) })));
   navState();
 }
 /** The parts of the menu that change by themselves: what is switched on, and which look comes next. */
 function navState() {
+  paintUpdate();
   $('nav-home').classList.toggle('live', on());
   $('nav-proxy').classList.toggle('live', S.pool.status === 'on' && !S.pool.note);
   const b = $('themeBtn');
@@ -863,6 +907,7 @@ window.raha.on((type, v) => {
   if (!S) return;
   if (type === 'snapshot') { const st = v.state; S = { ...v, state: S.state }; gotState(st); theme(); renderSoon(); }
   if (type === 'state') { S.dirty = v.dirty; gotState(v.state); renderSoon(); }
+  if (type === 'update') { const was = S.update.state; S.update = v; if (was === v.state) paintUpdate(); else renderSoon(); }
   if (type === 'pool') { S.pool = v.pool; S.stats = v.stats; renderSoon(); }
   if (type === 'stats') { S.stats = v; if (page === 'proxy') paintPool(); else if (page === 'home') $('portText')?.replaceChildren(...[portText()].flat()); }
   if (type === 'delay') { const s = S.servers.find((x) => x.id === v.id); if (s) s.delay = v.ms; const el = document.querySelector(`[data-ms="${CSS.escape(v.id)}"]`); if (el) paintMs(el, v.ms); }
@@ -877,4 +922,4 @@ setInterval(() => { if (page === 'home' && S && on() && $('clock')) $('clock').t
 addEventListener('resize', drawChart);
 addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 'v' && ['servers', 'proxy'].includes(page) && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !$('dlg').open) addBy(() => call('addClipboard', page === 'proxy')); });
 
-call('snapshot').then((s) => { S = s; theme(); nav(); render(true); if (on()) loadIps(); });
+call('snapshot').then((s) => { S = s; theme(); nav(); render(true); if (on()) loadIps(); tellUpdated(); });

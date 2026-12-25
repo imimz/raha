@@ -37,6 +37,12 @@ nav button[aria-current]{background:color-mix(in srgb,var(--tun) 15%,transparent
 nav button[aria-current] svg{color:var(--tun)}
 nav button.live::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--tun);margin-inline-start:auto}
 nav .grow{flex:1}
+nav .upd{background:var(--tunfield);color:#fff;font-weight:650;margin-bottom:8px}
+nav .upd:hover{background:var(--tunhi)}
+nav .upd svg{color:#fff}
+progress{display:block;width:100%;height:8px;margin-top:8px;appearance:none;border:0;border-radius:4px;overflow:hidden;background:var(--line)}
+progress::-webkit-progress-bar{background:var(--line)}
+progress::-webkit-progress-value{background:var(--tun);border-radius:4px}
 nav .foot{display:flex;gap:4px;padding-top:8px;border-top:1px solid var(--edge)}
 nav .foot button:first-child{flex:1;width:auto}
 nav .foot .theme{width:40px;padding:0;justify-content:center}

@@ -64,7 +64,7 @@ const DEFAULTS = {
   launchAtLogin: false,
   startHidden: false,
   closeToTray: true,
-  subInterval: 12,          // hours, 0 = off
+  subInterval: 12, updateCheck: true,          // hours, 0 = off
   theme: 'dark',
   logLevel: 'info',
 };
