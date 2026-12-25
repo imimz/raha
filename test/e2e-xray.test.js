@@ -43,6 +43,21 @@ test('everything only Xray can do carries traffic', { concurrency: 4 }, async (t
   })));
 });
 
+test('VMess over TLS works against an Xray server, whatever cipher the link names', async () => {
+  assert.equal(x.vmess.length, 5); assert.ok(!x.vmess.some(isXray));
+  const e = await engine('vmtls', { selected: 'vm-auto' }, { servers: x.vmess }); const got = {};
+  await e.testServers(x.vmess, (id, ms) => { got[id] = ms; });
+  for (const s of x.vmess) assert.ok(got[s.id] > 0, `${s.id}: ${got[s.id]}`);
+  await e.connect(); assert.equal(e.state.status, 'on', tail(e));
+  assert.equal(await curl(e.runtime.systemPort, url), 'through-the-tunnel'); await e.disconnect();
+});
+
+test('ports are found although Windows keeps the ones it hands out from UDP', async () => {
+  const real = dgram.createSocket; let refused = 0;
+  dgram.createSocket = (...a) => { const s = real(...a); const bind = s.bind.bind(s); s.bind = (port, ...b) => { if (port >= 49152) { refused++; setImmediate(() => s.emit('error', new Error('EACCES'))); } else bind(port, ...b); return s; }; return s; };
+  try { const l = await freePorts(12); assert.equal(new Set(l).size, 12); assert.ok(l.every((p) => p < 49152)); assert.ok(refused); } finally { dgram.createSocket = real; }
+});
+
 test('latency test and auto group mix both cores and drop what either refuses', async () => {
   const bad = { id: 'badx', outbound: { ...structuredClone(x.servers[0].outbound) } };
   bad.outbound.xray.settings.id = 'not a uuid, and far too long to be a short id';

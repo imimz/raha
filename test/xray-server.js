@@ -20,7 +20,7 @@ module.exports = async function startXray() {
   const encOut = execFileSync(c.xrayPath, ['vlessenc'], { encoding: 'utf8' }); // prints two pairs; the first is used
   const dec = /"decryption": "([^"]+)"/.exec(encOut)[1]; const enc = /"encryption": "([^"]+)"/.exec(encOut)[1];
 
-  const names = ['xhttp', 'xtls', 'xh3', 'xreality', 'xsplit', 'xtrojan', 'xvmess', 'kcp', 'kcpvmess', 'kcpplain', 'enc', 'encvision'];
+  const names = ['xhttp', 'xtls', 'xh3', 'xreality', 'xsplit', 'xtrojan', 'xvmess', 'kcp', 'kcpvmess', 'kcpplain', 'enc', 'encvision', 'vmtls'];
   const list = await freePorts(names.length);
   const ports = Object.fromEntries(names.map((n, i) => [n, list[i]]));
   const vless = (tag, streamSettings, { flow, decryption: d = 'none' } = {}) => ({
@@ -47,6 +47,7 @@ module.exports = async function startXray() {
         vless('kcp', { network: 'mkcp', finalmask: mask({ value: 'my seed' }, { header: 'wechat' }) }),
         { ...vless('kcpvmess', { network: 'mkcp', finalmask: mask({ value: 's2' }, { header: 'srtp' }) }), protocol: 'vmess', settings: { users: [{ id: UUID }] } },
         vless('kcpplain', { network: 'mkcp', finalmask: mask({}) }),
+        { ...vless('vmtls', { network: 'ws', security: 'tls', tlsSettings: tls(['http/1.1']), wsSettings: { path: '/ws[1]' } }), protocol: 'vmess', settings: { users: [{ id: UUID }] } },
         vless('enc', { network: 'raw' }, { decryption: dec }),
         vless('encvision', { network: 'raw' }, { decryption: dec, flow: 'xtls-rprx-vision' }),
       ],
@@ -76,6 +77,8 @@ module.exports = async function startXray() {
   ];
   const parsed = parseText(links.join('\n'));
   if (parsed.errors.length) throw new Error(JSON.stringify(parsed.errors));
+  // What sing-box carries itself, but against a server that is Xray.
+  const vmess = parseText(['auto', 'none', 'zero', 'aes-128-gcm', 'chacha20-poly1305'].map((scy) => j('vmtls', { ps: `vm-${scy}`, scy, net: 'ws', path: '/ws[1]', tls: 'tls', sni: 'srv.test', host: 'srv.test', fp: 'chrome', allowInsecure: true })).join('\n')).servers.map((s) => ({ ...s, id: s.name }));
   const servers = parsed.servers.map((s) => ({ ...s, id: s.name }));
-  return { servers, links, ports, server, log: () => log, stop: async () => { await server.stop(); decoy.close(); } };
+  return { servers, vmess, links, ports, server, log: () => log, stop: async () => { await server.stop(); decoy.close(); } };
 };

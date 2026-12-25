@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs'); const os = require('os'); const path = require('path'); const http = require('http'); const https = require('https');
 const { execFile, execFileSync } = require('child_process');
 const { Engine } = require('../src/lib/engine');
-const { Core, freePort, portFree, sleep } = require('../src/lib/core');
+const { Core, freePort, portFree, sleep, freePorts } = require('../src/lib/core');
 const { Pool } = require('../src/lib/pool');
 const { DEFAULTS } = require('../src/lib/config');
 const { parseText } = require('../src/lib/parser');
@@ -67,7 +67,9 @@ async function setup() {
   wgClient = generateKeys(); wgServer = generateKeys();
 
   ports = {};
-  for (const k of ['vless', 'reality', 'vmess', 'trojan', 'ss', 'hy2', 'tuic', 'anytls', 'wg', 'grpc', 'hu', 'clash']) ports[k] = await freePort();
+  const names = ['vless', 'reality', 'vmess', 'trojan', 'ss', 'hy2', 'tuic', 'anytls', 'wg', 'grpc', 'hu', 'clash'];
+  const free = await freePorts(names.length); // some of them are for UDP
+  names.forEach((k, i) => { ports[k] = free[i]; });
   const T = { enabled: true, server_name: 'srv.test', key: key.split('\n'), certificate: cert.split('\n') };
   const at = (type, tag, extra) => ({ type, tag, listen: '127.0.0.1', listen_port: ports[tag], ...extra });
   server = new Core({ corePath, workDir: path.join(dir, 'server') });

@@ -162,14 +162,16 @@ function withoutLocal(v) {
 
 // Browser fingerprints sing-box knows. Links made for Xray use others too, and the core would refuse to start.
 const FINGERPRINTS = ['chrome', 'firefox', 'edge', 'safari', '360', 'qq', 'ios', 'android', 'random', 'randomized'];
-const VMESS_CIPHERS = ['auto', 'none', 'zero', 'aes-128-gcm', 'chacha20-poly1305', 'aes-128-ctr'];
+// Over TLS sing-box reads "auto" as "zero", no encryption inside, and new Xray servers hang up on that.
+// The client chooses and every server knows these two, so nothing is left to "auto".
+const VMESS_CIPHERS = { 'chacha20-poly1305': 'chacha20-poly1305', 'chacha20-ietf-poly1305': 'chacha20-poly1305' };
 
 /** Apply global TLS and mux options to a cleaned copy of the server's outbound. */
 function tuneOutbound(src, settings) {
   const o = withoutLocal(src);
   if (o.type === 'wireguard') { delete o.system; delete o.name; delete o.listen_port; }
   if (o.tls?.utls && !FINGERPRINTS.includes(o.tls.utls.fingerprint)) o.tls.utls.fingerprint = 'chrome';
-  if (o.type === 'vmess' && !VMESS_CIPHERS.includes(o.security)) o.security = o.security === 'chacha20-ietf-poly1305' ? 'chacha20-poly1305' : 'auto';
+  if (o.type === 'vmess') o.security = VMESS_CIPHERS[o.security] || 'aes-128-gcm';
   const quic = ['hysteria', 'hysteria2', 'tuic', 'wireguard', 'naive'].includes(o.type);
   if (o.tls?.enabled && !quic) {
     if (settings.fragment === 'record') o.tls.record_fragment = true;

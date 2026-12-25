@@ -96,7 +96,7 @@ function buildXray(protocol, { server, port, cred, params: p }) {
   if (protocol === 'trojan') settings.password = cred;
   else settings.id = cred;
   if (protocol === 'vless') { settings.encryption = p.encryption || 'none'; if (p.flow) settings.flow = p.flow; }
-  if (protocol === 'vmess') settings.security = p.scy || 'auto';
+  if (protocol === 'vmess') settings.security = !p.scy || /^(none|zero)$/.test(p.scy) ? 'auto' : p.scy; // new servers refuse the other two
   const stream = streamSettings(p, server);
   const open = stream.security === 'none' && (protocol === 'trojan' || (protocol === 'vless' && settings.encryption === 'none'));
   if (open && !isPrivate(server)) throw new Unsupported('این کانفیگ رمزنگاری ندارد و Xray به چنین سروری وصل نمی‌شود؛ TLS یا Reality لازم است');

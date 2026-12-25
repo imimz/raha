@@ -28,16 +28,20 @@ async function freePorts(count) {
   for (const [p, at] of promised) if (Date.now() - at > 30000) promised.delete(p);
   const held = [];
   const ports = [];
+  // Windows gives out neighbours one after another, and may have set a whole stretch of them aside for UDP
+  // (Hyper-V, WSL); then only a jump elsewhere helps.
+  let jump = false;
   try {
-    for (let tries = 0; ports.length < count && tries < count + 50; tries++) {
+    for (let tries = 0; ports.length < count && tries < count + 200; tries++) {
       const tcp = net.createServer();
-      await new Promise((resolve, reject) => { tcp.once('error', reject); tcp.listen(0, '127.0.0.1', resolve); });
+      const open = await new Promise((resolve) => { tcp.once('error', () => resolve(false)); tcp.listen(jump ? 10000 + Math.floor(Math.random() * 50000) : 0, '127.0.0.1', () => resolve(true)); });
+      if (!open) { jump = true; continue; }
       held.push(tcp); // kept open until the end, so the system cannot hand out the same port twice
       const { port } = tcp.address();
       if (promised.has(port)) continue;
       const udp = dgram.createSocket('udp4');
       const ok = await new Promise((resolve) => { udp.once('error', () => resolve(false)); udp.bind(port, '127.0.0.1', () => resolve(true)); });
-      if (ok) { held.push(udp); ports.push(port); promised.set(port, Date.now()); }
+      if (ok) { held.push(udp); ports.push(port); promised.set(port, Date.now()); } else { udp.close(); jump = true; }
     }
   } finally { await Promise.all(held.map((s) => new Promise((r) => s.close(r)))); }
   if (ports.length < count) throw new Error('پورت آزاد کافی در سیستم نیست');

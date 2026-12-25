@@ -60,7 +60,7 @@
 
 ### به‌روزرسانی
 
-نسخه‌ی تازه که بیاید، دکمه‌ی «نسخه‌ی تازه» در منوی کنار پیدا می‌شود؛ در «تنظیمات» هم می‌شود دستی بررسی کرد. بعد از تأییدت، رها فایل را از همین صفحه‌ی گیت‌هاب دانلود می‌کند، با SHA-256 منتشرشده مقایسه می‌کند، خودش بسته می‌شود، نصب می‌کند و دوباره باز می‌شود. سرورها و تنظیمات می‌مانند. نسخه‌ی Portable هم همین‌طور جای خودش را با نسخه‌ی تازه عوض می‌کند. این دکمه از نسخه‌ی ۱.۱۰.۰ هست؛ نسخه‌های قبلی را باید یک بار دستی به‌روز کرد.
+نسخه‌ی تازه که بیاید، دکمه‌ی «نسخه‌ی تازه» در منوی کنار پیدا می‌شود؛ در «تنظیمات» هم می‌شود دستی بررسی کرد. بعد از تأییدت، رها فایل را از همین صفحه‌ی گیت‌هاب دانلود می‌کند، با SHA-256 منتشرشده مقایسه می‌کند، خودش بسته می‌شود، نصب می‌کند و دوباره باز می‌شود. سرورها و تنظیمات می‌مانند. نسخه‌ی Portable هم همین‌طور جای خودش را با نسخه‌ی تازه عوض می‌کند. این دکمه از نسخه‌ی ۱.۱۰.۱ هست؛ نسخه‌های قبلی را باید یک بار دستی به‌روز کرد.
 
 ## پشتیبانی
 
@@ -108,11 +108,3 @@ The project path must be short (Windows' 260-character limit) for `npm run dist`
 Raha is free software under the [GNU GPL v3](LICENSE).
 
 sing-box is licensed under GPLv3 (unmodified, https://github.com/SagerNet/sing-box) and Xray-core (unmodified, https://github.com/XTLS/Xray-core) under MPL-2.0; both licences ship next to the binaries in `resources/core`.
-
-## ظاهر و پینگ
-
-- فونت برنامه [وزیرمتن](https://github.com/rastikerdar/vazirmatn) است (مجوز OFL، کنار فایل فونت در `src/ui/fonts`) و داخل خود برنامه است؛ چیزی از اینترنت نمی‌گیرد.
-- حالت روشن و تیره با دکمه‌ی خورشید و ماه پایین منو عوض می‌شود. «مثل ویندوز» در صفحه‌ی تنظیمات است.
-- پینگ زمان یک درخواست و جوابش از داخل سرور و روی اتصال باز است. هندشیک‌های اول کار حساب نمی‌شوند، چون عدد را دو تا چهار برابر نشان می‌دهند.
-- پرچم‌ها از فونت [Twemoji Country Flags](https://github.com/talkjs/country-flag-emoji-polyfill) هستند (طرح پرچم‌ها از [Twemoji](https://github.com/twitter/twemoji)، مجوز [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
-- لوگوی برنامه‌ها از [Super Tiny Icons](https://github.com/edent/SuperTinyIcons) و [Lobe Icons](https://github.com/lobehub/lobe-icons) است (هر دو MIT؛ متن مجوزها در `src/ui/logos`). خود لوگوها نشان تجاری صاحبانشان هستند.
