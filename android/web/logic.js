@@ -5,16 +5,17 @@ const { DEFAULTS: WINDOWS, DNS_REMOTE, DNS_DIRECT, DNS_ALL, parseDns, buildConfi
 const { isXray } = require('../../src/lib/xray');
 const { cleanRule, related } = require('../../src/lib/sites');
 const library = require('../../src/lib/library');
+const place = require('../../src/lib/place');
 const warp = require('../../src/lib/warp');
 
 const DEFAULTS = {
   ...Object.fromEntries(['appMode', 'selected', 'mtu', 'ipv6', 'dnsRemote', 'dnsRemoteCustom', 'dnsDirect', 'dnsDirectCustom', 'dnsMode', 'dnsModeCustom', 'bypassIran', 'blockAds', 'blockQuic',
     'fragment', 'mux', 'warpMode', 'warpEndpoint', 'testUrl', 'subInterval', 'updateCheck', 'logLevel'].map((k) => [k, WINDOWS[k]])),
-  mode: 'tun', apps: [], rules: [], theme: 'system', boot: false,
+  mode: 'tun', apps: [], rules: [], siteMode: 'all', theme: 'system', boot: false,
   logLevel: 'warn', // more of it costs battery, and it would name every site visited
 };
 const ENUMS = {
-  mode: ['tun', 'dns'], appMode: ['all', 'only', 'except'], fragment: ['off', 'record', 'tcp'], warpMode: ['off', 'before', 'after'], theme: ['dark', 'light', 'system'], logLevel: ['error', 'warn', 'info', 'debug'],
+  mode: ['tun', 'dns'], appMode: ['all', 'only', 'except'], siteMode: ['all', 'only'], fragment: ['off', 'record', 'tcp'], warpMode: ['off', 'before', 'after'], theme: ['dark', 'light', 'system'], logLevel: ['error', 'warn', 'info', 'debug'],
 };
 const RULES = {
   'geosite-ir': 'https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/rule-set/geosite-ir.srs',
@@ -24,7 +25,10 @@ const RULES = {
 const RELEASES = 'https://github.com/imimz/raha/releases';
 const RULE_TYPES = ['domain_suffix', 'domain', 'domain_keyword', 'ip_cidr', 'port'];
 const NEEDS_RESTART = ['mode', 'appMode', 'apps', 'mtu', 'ipv6', 'dnsRemote', 'dnsRemoteCustom', 'dnsDirect', 'dnsDirectCustom', 'dnsMode', 'dnsModeCustom', 'bypassIran', 'blockAds', 'blockQuic',
-  'fragment', 'mux', 'rules', 'warpMode', 'warpEndpoint', 'logLevel'];
+  'fragment', 'mux', 'rules', 'siteMode', 'warpMode', 'warpEndpoint', 'logLevel'];
+// What the page of sites changes; put to use without asking, a moment after the last tap.
+const AT_ONCE = ['rules', 'siteMode', 'bypassIran', 'blockAds'];
+const SOON = 1200;
 const PKG = /^[A-Za-z]\w*(\.\w+)+$/;
 
 /**
@@ -33,7 +37,7 @@ const PKG = /^[A-Za-z]\w*(\.\w+)+$/;
  */
 class Logic {
   constructor(phone, tell = () => {}) {
-    Object.assign(this, { phone, tell, data: null, state: { status: 'off' }, rules: {}, dirty: false, update: { state: '' } });
+    Object.assign(this, { phone, tell, data: null, state: { status: 'off' }, rules: {}, dirty: false, update: { state: '' }, tried: new Set(), auto: false });
   }
 
   async load() {
@@ -44,6 +48,7 @@ class Logic {
     this.rulesDir = got.rulesDir;
     this.rules = got.rules || {};
     this.state = got.state;
+    this.wish = !!got.connect;
     this.data = { servers: [], subs: [], warp: null, readBy: '', ...d, settings: { ...DEFAULTS, ...d.settings } };
     library.revive(this.data, { all: this.data.readBy !== got.version });
     this.data.readBy = got.version;
@@ -53,6 +58,7 @@ class Logic {
   /** Saves, and prepares what the service starts with, so that it also works without the window. */
   changed() {
     this.tell('changed');
+    this.locateSoon();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush().catch(() => {}), 250);
   }
@@ -70,9 +76,19 @@ class Logic {
     const p = this.validate(patch);
     const touched = Object.keys(p).filter((k) => JSON.stringify(p[k]) !== JSON.stringify(settings[k]));
     Object.assign(settings, p);
-    if (this.active() && touched.some((k) => NEEDS_RESTART.includes(k))) this.dirty = true;
+    if (this.active() && touched.some((k) => NEEDS_RESTART.includes(k) && !AT_ONCE.includes(k))) this.dirty = true;
     this.changed();
+    // With DNS only, no connection passes through the app; only the list of ads matters there.
+    if (this.active() && touched.some((k) => AT_ONCE.includes(k) && (settings.mode !== 'dns' || k === 'blockAds'))) this.applySoon();
   }
+
+  applySoon() {
+    clearTimeout(this.applying);
+    this.applying = setTimeout(() => { if (this.active()) this.connect().catch((e) => this.tell('failed', e.message)); }, SOON);
+  }
+
+  /** The user's own sites are the only ones in the tunnel. Until one is chosen, all are. */
+  sitesOnly() { const s = this.data.settings; return s.siteMode === 'only' && s.mode !== 'dns' && s.rules.some((r) => r.enabled !== false && r.action === 'proxy'); }
 
   validate(patch) {
     const out = {};
@@ -166,6 +182,7 @@ class Logic {
   async connect() {
     this.dirty = false;
     clearTimeout(this.timer);
+    clearTimeout(this.applying);
     await this.phone('save', JSON.stringify(this.data));
     await this.phone('saveRun', JSON.stringify(await this.prepare())); // says what is missing, if something is
     await this.phone('connect');
@@ -246,20 +263,48 @@ class Logic {
     return n - this.data.servers.length;
   }
 
-  /** Asks each server once; the numbers come in one by one. */
+  /** Asks each server once, for its delay and, if that is not known, its country; the answers come in one by one. */
   async test(groupId) {
     if (this.testing) return;
     const all = this.data.servers.filter((s) => s.outbound && (!groupId || s.groupId === groupId));
     this.testing = new Map(all.map((s) => [s.id, true]));
     this.tell('changed');
     try {
+      if (this.locating) { await this.phone('stopTest'); await this.locating; }
       const good = await this.good(all);
       for (const s of all) if (!good.includes(s)) { s.delay = -2; this.testing.delete(s.id); }
-      if (!good.length) return;
-      this.asked = good;
+      if (good.length) await this.ask(good, (s) => place.stale(s));
+    } finally { this.testing = null; this.changed(); }
+  }
+
+  async ask(good, where) {
+    this.asked = good;
+    try {
       const built = buildTestConfig({ settings: this.data.settings, servers: good, runtime: RUNTIME(good) });
-      await this.phone('test', { ...this.finish(built, good), testUrl: this.data.settings.testUrl }, good.length);
-    } finally { this.testing = null; this.asked = null; this.changed(); }
+      await this.phone('test', { ...this.finish(built, good), testUrl: this.data.settings.testUrl, where: good.map(where), places: place.SITES }, good.length);
+    } finally { this.asked = null; }
+  }
+
+  /** New servers are asked for their country by themselves, a moment after they were added. */
+  locateSoon() {
+    if (!this.auto || this.locating || this.testing || !place.due(this.data.servers, this.tried).length) return;
+    clearTimeout(this.later);
+    this.later = setTimeout(() => this.locate(), 1500);
+  }
+
+  locate() {
+    const list = place.due(this.data.servers, this.tried);
+    if (this.locating || this.testing || !list.length) return this.locating;
+    this.locating = (async () => {
+      this.silent = [];
+      this.answered = false;
+      const good = await this.good(list);
+      for (const s of list) this.tried.add(s.raw);
+      if (good.length && !this.testing) await this.ask(good, () => true);
+      // Not marked as dead: nobody asked for a test, and it may be the phone that is offline.
+      if (this.answered) for (const s of this.silent) place.settle(this.data.servers, s.raw, '');
+    })().catch(() => {}).finally(() => { this.locating = null; this.changed(); });
+    return this.locating;
   }
 
   // --- site rules, WARP, backup, updates ---
@@ -268,7 +313,7 @@ class Logic {
 
   async updateRules({ quiet = false } = {}) {
     for (const [tag, url] of Object.entries(RULES)) this.rules = await this.phone('rules', tag, url);
-    if (!quiet && this.active() && (this.data.settings.bypassIran || this.data.settings.blockAds)) this.dirty = true;
+    if (!quiet && this.active() && (this.data.settings.bypassIran || this.data.settings.blockAds)) this.applySoon();
     this.changed();
   }
 
@@ -365,8 +410,11 @@ class Logic {
     } else if (type === 'delay' && this.asked) {
       const s = this.asked[value.i];
       const now = this.data.servers.find((x) => x.id === s.id); // a refresh may have replaced it
-      if (now) now.delay = value.ms;
+      if (this.locating) { if (value.ms > 0) this.answered = true; else this.silent.push(s); }
+      if (now && (value.ms > 0 || !this.locating)) now.delay = value.ms;
       this.testing?.delete(s.id);
+    } else if (type === 'place' && this.asked) {
+      place.settle(this.data.servers, this.asked[value.i].raw, value.country);
     } else if (type === 'download') Object.assign(this.update, value);
   }
 

@@ -18,7 +18,7 @@ window.RahaReply = (id, error, value) => {
   if (error !== null) reject?.(new Error(error)); else resolve?.(value);
 };
 
-const R = new Logic(phone, () => render());
+const R = new Logic(phone, (what, value) => { if (what === 'failed') toast(value, true); render(); });
 const S = () => R.data.settings;
 let page = 'home';
 let traffic = null;
@@ -155,7 +155,7 @@ function home() {
   const busy = status === 'connecting' || ui.busy.has('connect');
   const s = S();
   const n = s.apps.length;
-  const which = s.appMode === 'all' || !n ? 'همه‌ی برنامه‌ها از VPN می‌روند' : s.appMode === 'only' ? `فقط ${fa(n)} برنامه از VPN می‌رود` : `همه به‌جز ${fa(n)} برنامه از VPN می‌روند`;
+  const which = R.sitesOnly() ? 'فقط سایت‌های انتخابی از VPN می‌روند' : s.appMode === 'all' || !n ? 'همه‌ی برنامه‌ها از VPN می‌روند' : s.appMode === 'only' ? `فقط ${fa(n)} برنامه از VPN می‌رود` : `همه به‌جز ${fa(n)} برنامه از VPN می‌روند`;
   const label = busy ? 'در حال اتصال…' : on() ? 'وصل است' : status === 'error' ? 'وصل نشد' : 'خاموش';
   const text = busy ? 'چند لحظه صبر کن.' : status === 'error' ? error : on() ? warning || clock(Date.now() - since) : R.data.servers.length || s.mode === 'dns' ? 'برای وصل شدن بزن.' : 'اول یک سرور اضافه کن.';
   const c = chosen();
@@ -192,7 +192,8 @@ const FLAG = /[\u{1F1E6}-\u{1F1FF}]{2}/u;
 const plain = (name) => name.replace(FLAG, ' ').replace(/\s+/g, ' ').trim().replace(/^[-|·_ ]+/, '') || name;
 const isOpen = (o) => !(o.tls?.enabled || (isXray({ outbound: o }) ? o.secure : ['wireguard', 'shadowsocks', 'vmess', 'hysteria', 'hysteria2', 'tuic', 'ssh'].includes(o.type)));
 function tile(s) {
-  const c = FLAG.exec(s.name)?.[0];
+  // Where it is as it answered itself, and until then what its name says.
+  const c = /^[A-Z]{2}$/.test(s.country) ? String.fromCodePoint(...[...s.country].map((x) => x.charCodeAt(0) - 65 + 0x1F1E6)) : FLAG.exec(s.name)?.[0];
   return c ? h('span', { class: 'tile flag', role: 'img', 'aria-label': country([...c].map((x) => String.fromCharCode(x.codePointAt(0) - 0x1F1E6 + 65)).join('')) }, c) : h('span', { class: 'tile' }, icon('servers'));
 }
 function ms(s) {
@@ -252,11 +253,12 @@ function servers() {
       h('p', null, 'لینک کانفیگ یا سابی را که گرفته‌ای اضافه کن.')), btn('plus', 'اضافه کردن سرور', adder, { kind: 'main wide' }), warp && specialRow('warp', 'Cloudflare WARP', 'بدون سرور شخصی', 'cloud'));
   }
   const testing = !!R.testing;
+  const several = list.filter((s) => s.outbound).length > 1;
   return h('div', { class: 'stack' },
     head('سرورها', iconBtn('sort', 'مرتب کردن بر اساس پینگ', () => { ui.sort = !ui.sort; render(); }, { 'aria-pressed': String(ui.sort), class: `icon ${ui.sort ? 'g' : ''}` }),
       iconBtn(testing ? 'close' : 'bolt', testing ? 'توقف پینگ' : 'پینگ همه', () => (testing ? phone('stopTest') : act('test', () => R.test())), { class: `icon ${testing ? 'b' : ''}` }), iconBtn('plus', 'اضافه کردن سرور', adder, { class: 'icon g' })),
     list.length > 12 && h('input', { type: 'search', id: 'search', placeholder: 'جست‌وجوی سرور', value: ui.search, oninput: (e) => { ui.search = e.target.value; render(); } }),
-    !ui.search && h('section', { class: 'card flat' }, list.filter((s) => s.outbound).length > 1 && specialRow('auto', 'خودکار', active() || 'همیشه سریع‌ترین سرور', 'bolt'), warp && specialRow('warp', 'Cloudflare WARP', 'بدون سرور شخصی', 'cloud')),
+    !ui.search && (several || warp) && h('section', { class: 'card flat' }, several && specialRow('auto', 'خودکار', active() || 'همیشه سریع‌ترین سرور', 'bolt'), warp && specialRow('warp', 'Cloudflare WARP', 'بدون سرور شخصی', 'cloud')),
     subs.map((s) => group(s.id, s.name, s)), group('manual', 'کانفیگ‌های من'));
 }
 /** With "auto": which one it is using now. */
@@ -320,23 +322,34 @@ async function picker() {
 
 // --- sites ---
 const ACTION = { proxy: ['از VPN', 't'], direct: ['بدون VPN', 'd'], block: ['بسته', 'b'] };
-const KNOWN = [['telegram', 'telegram.org', 'تلگرام'], ['instagram', 'instagram.com', 'اینستاگرام'], ['whatsapp', 'whatsapp.com', 'واتساپ'], ['discord', 'discord.com', 'دیسکورد'], ['spotify', 'spotify.com', 'اسپاتیفای'], ['chatgpt', 'chatgpt.com', 'ChatGPT'], ['claude', 'claude.ai', 'Claude'], ['tiktok', 'tiktok.com', 'تیک‌تاک']];
+const KNOWN = [['telegram', 'telegram.org', 'تلگرام'], ['instagram', 'instagram.com', 'اینستاگرام'], ['youtube', 'youtube.com', 'یوتیوب'], ['whatsapp', 'whatsapp.com', 'واتساپ'], ['discord', 'discord.com', 'دیسکورد'], ['spotify', 'spotify.com', 'اسپاتیفای'], ['chatgpt', 'chatgpt.com', 'ChatGPT'], ['claude', 'claude.ai', 'Claude'], ['tiktok', 'tiktok.com', 'تیک‌تاک']];
 const addRule = (r) => R.set({ rules: [...S().rules, { id: `${Date.now()}`, enabled: true, ...r }] });
 function sites() {
-  const { rules } = S();
-  return h('div', { class: 'stack' }, head('سایت‌ها', iconBtn('plus', 'قانون تازه', ruleForm, { class: 'icon g' })), h('p', { class: 'dim' }, 'برای هر سایت بگو از VPN برود، بدون VPN باز شود، یا بسته باشد.'),
-    h('section', { class: 'card' }, toggle('bypassIran', 'سایت‌های ایرانی بدون VPN', 'بانک و سایت‌های داخلی با اینترنت خودت باز می‌شوند'), toggle('blockAds', 'بستن تبلیغ‌ها', 'سایت‌های تبلیغاتی باز نمی‌شوند'),
+  const { rules, siteMode, mode, appMode, apps: chosenApps } = S();
+  const only = siteMode === 'only';
+  const note = (text) => h('div', { class: 'note' }, icon('warn'), h('span', null, text));
+  return h('div', { class: 'stack' }, head('سایت‌ها', iconBtn('plus', 'قانون تازه', ruleForm, { class: 'icon g' })), h('p', { class: 'dim' }, 'انتخاب کن کدام سایت‌ها از VPN بروند.'),
+    seg('siteMode', [['all', 'همه‌ی سایت‌ها'], ['only', 'فقط این سایت‌ها']]),
+    h('p', { class: 'sub' }, only ? 'فقط سایت‌هایی که این‌جا انتخاب می‌کنی از VPN می‌روند. بقیه با اینترنت خودت باز می‌شوند.' : 'همه از VPN می‌روند، به‌جز آن‌هایی که با + «بدون VPN» یا «بسته» می‌گذاری.',
+      ' ', R.active() ? 'تغییرها خودشان اجرا می‌شوند.' : 'وقتی VPN را وصل کنی اجرا می‌شود.'),
+    mode === 'dns' ? note('الان روی «فقط DNS» هستی و راه سایت‌ها عوض نمی‌شود. در خانه «تونل کامل» را بزن.')
+      : only && !R.sitesOnly() ? note('تا سایتی انتخاب نکنی، همه از VPN می‌روند.')
+        : appMode === 'only' && chosenApps.length > 0 && note('این انتخاب فقط در برنامه‌هایی اثر دارد که در بخش «برنامه‌ها» انتخاب کرده‌ای.'),
+    only && known(rules),
+    h('section', { class: 'card' }, !only && toggle('bypassIran', 'سایت‌های ایرانی بدون VPN', 'بانک و سایت‌های داخلی با اینترنت خودت باز می‌شوند'), toggle('blockAds', 'بستن تبلیغ‌ها', 'سایت‌های تبلیغاتی باز نمی‌شوند'),
       h('div', { class: 'set' }, h('div', { class: 'txt' }, 'فهرست سایت‌ها', h('div', { class: 'sub' }, Object.keys(R.rules).length ? `به‌روزشده ${ago(Math.min(...Object.values(R.rules)))}` : 'هنوز دانلود نشده؛ فعلاً فقط نشانی‌های ir. شناخته می‌شوند')),
         btn('refresh', 'دانلود', () => act('rules', () => R.updateRules(), 'فهرست سایت‌ها به‌روز شد'), { busy: 'rules', busyText: 'صبر کن…' }))),
-    S().bypassIran && h('section', { class: 'card stack' }, h('div', null, h('h2', null, 'همیشه از VPN'), h('p', { class: 'sub' }, 'هر کدام را بزنی، همه‌ی سرویس‌هایش از VPN می‌رود، حتی اگر در فهرست ایرانی‌ها باشد.')),
-      h('div', { class: 'logos' }, KNOWN.map(([id, site, name]) => { const r = rules.find((x) => x.type === 'domain_suffix' && x.action === 'proxy' && x.value === site); return h('button', { 'aria-pressed': String(!!r), onclick: () => (r ? set({ rules: rules.filter((x) => x !== r) }) : act('rule', async () => addRule({ type: 'domain_suffix', value: site, action: 'proxy' }))) }, h('span', { class: 'logo' }, picture(`logos/${id}.svg`)), name); }))),
     rules.length > 0 && h('section', { class: 'card flat' }, rules.map((r) => h('div', { class: 'pick' }, h('span', { class: 'name' }, h('span', { class: 'cut ltr' }, r.value), h('span', { class: `sub ${{ proxy: 'g', direct: 'm', block: 'b' }[r.action]}` }, `${ACTION[r.action][0]}${R.more(r).length ? ` · با ${fa(R.more(r).length)} نشانی وابسته` : ''}`)),
       iconBtn('trash', 'حذف قانون', () => set({ rules: S().rules.filter((x) => x !== r) }))))));
 }
+/** Well-known services, each with all its addresses. */
+const known = (rules) => h('section', { class: 'card stack' }, h('div', null, h('h2', null, 'از VPN بروند'), h('p', { class: 'sub' }, 'هر کدام را بزنی، سایت و برنامه‌اش با هم از VPN می‌روند. برای سایت‌های دیگر + را بزن.')),
+  h('div', { class: 'logos' }, KNOWN.map(([id, site, name]) => { const r = rules.find((x) => x.type === 'domain_suffix' && x.action === 'proxy' && x.value === site); return h('button', { 'aria-pressed': String(!!r), onclick: () => (r ? set({ rules: rules.filter((x) => x !== r) }) : act('rule', async () => addRule({ type: 'domain_suffix', value: site, action: 'proxy' }))) }, h('span', { class: 'logo' }, picture(`logos/${id}.svg`)), name); })));
 function ruleForm() {
   const v = h('input', { type: 'text', dir: 'ltr', placeholder: 'example.com', autocapitalize: 'off', spellcheck: false });
   const type = h('select', null, [['domain_suffix', 'سایت و زیرمجموعه‌هایش'], ['domain_keyword', 'نشانی‌هایی که این کلمه را دارند'], ['ip_cidr', 'IP یا محدوده'], ['port', 'پورت']].map(([k, l]) => h('option', { value: k }, l)));
   const action = h('select', null, Object.entries(ACTION).map(([k, [l]]) => h('option', { value: k }, l)));
+  action.value = S().siteMode === 'only' ? 'proxy' : 'direct';
   open('', h('h2', null, 'قانون تازه'), h('div', { class: 'stack' }, v, type, action), h('div', { class: 'end' }, h('button', { class: 'btn main', onclick: () => { try { addRule({ type: type.value, value: v.value.trim(), action: action.value }); shut(); } catch (e) { toast(e.message, true); } } }, 'اضافه کن'), h('button', { class: 'btn', onclick: shut }, 'انصراف')));
   v.focus();
 }
@@ -359,6 +372,7 @@ function settings() {
   const w = R.data.warp;
   return h('div', { class: 'stack' }, head('تنظیمات'),
     section('برنامه', choose('theme', 'ظاهر', '', [['system', 'مثل گوشی'], ['dark', 'تیره'], ['light', 'روشن']]), toggle('boot', 'وصل شدن بعد از روشن شدن گوشی'),
+      line('دکمه‌ی رها در بالای گوشی', 'در نوار تنظیمات سریع، کنار وای‌فای؛ با یک لمس وصل و قطع می‌شود', () => offerTile(true), 'plus'),
       line('همیشه روشن و بستن نشتی', 'در تنظیمات اندروید: «VPN همیشه روشن» و «مسدود کردن اتصال بدون VPN»', () => phone('vpnSettings').catch((e) => toast(e.message, true))),
       choose('subInterval', 'به‌روزرسانی خودکار ساب‌ها', 'وقتی برنامه را باز می‌کنی', [[0, 'خاموش'], [6, 'هر ۶ ساعت'], [12, 'هر ۱۲ ساعت'], [24, 'هر روز']])),
     section('DNS', choose('dnsMode', 'DNS حالت «فقط DNS»', '', names(DNS_ALL)), s.dnsMode === 'custom' && field('dnsModeCustom', 'نشانی', '', 'https://1.1.1.1/dns-query'),
@@ -392,6 +406,20 @@ async function logs() {
   box.scrollTop = box.scrollHeight;
 }
 
+// --- the button in the phone's quick settings ---
+let offered = false;
+/** By itself once, when there is something to connect to; Android asks the user. */
+async function offerTile(asked = false) {
+  if (!asked && (offered || document.hidden || $('dlg').open || !R.data.servers.length)) return;
+  offered = true;
+  const r = await phone('tile', asked).catch(() => (asked ? 'manual' : ''));
+  if (r === 'added') toast('دکمه‌ی رها بالای گوشی است؛ صفحه را از بالا پایین بکش');
+  if (r !== 'manual') return;
+  open('', h('h2', null, 'دکمه‌ی رها در بالای گوشی'), h('p', { class: 'dim' }, 'این گوشی نمی‌گذارد برنامه خودش دکمه را اضافه کند. یک بار این کار را بکن:'),
+    h('p', null, '۱. صفحه را دو بار از بالا پایین بکش تا دکمه‌ها کامل دیده شوند.'), h('p', null, '۲. مداد یا «ویرایش» را بزن.'), h('p', null, '۳. دکمه‌ی «رها» را بگیر و بین دکمه‌های بالا بگذار.'),
+    h('div', { class: 'end' }, h('button', { class: 'btn main', onclick: shut }, 'فهمیدم')));
+}
+
 // --- the whole ---
 const PAGES = { home: ['خانه', 'home', home], servers: ['سرورها', 'servers', servers], apps: ['برنامه‌ها', 'apps', appsPage], sites: ['سایت‌ها', 'rules', sites], settings: ['تنظیمات', 'settings', settings] };
 function go(p) { ui.scroll[page] = $('page').scrollTop; page = p; render(); $('page').scrollTop = ui.scroll[p] || 0; }
@@ -420,17 +448,28 @@ $('applyBtn').addEventListener('click', () => act('connect', () => R.connect()))
 setInterval(() => { if (page === 'home' && on() && !R.state.warning && R.state.status !== 'connecting' && $('msg')) $('msg').textContent = clock(Date.now() - R.state.since); }, 1000);
 
 window.RahaBack = () => { if ($('dlg').open) { shut(); return true; } if (page !== 'home') { go('home'); return true; } return false; };
+let early = '';
+let drawSoon = 0;
 window.RahaPush = (type, value) => {
-  if (!R.data) return;
+  if (!R.data) { if (type === 'incoming') early = value; return; }
   if (type === 'traffic') { const was = traffic?.active; traffic = value; if (page === 'home' && $('speed')) $('speed').replaceChildren(...speed()); if (page === 'servers' && was !== value.active) render(); return; }
   if (type === 'system') { ui.system = value; render(); return; }
   if (type === 'incoming') { adder(value); return; }
   if (type === 'installFailed') { if (value) toast(`نصب نشد: ${value}`, true); return; }
+  if (type === 'connect') { if (!R.active()) power(); return; }
   R.heard(type, value);
-  if (type === 'delay') { const s = R.asked?.[value.i]; if (s && $(`ms-${s.id}`)) $(`ms-${s.id}`).replaceChildren(...[ms({ ...s, delay: value.ms })].filter(Boolean)); return; }
+  // A long list is not drawn again for each flag.
+  if (type === 'place') { drawSoon ||= setTimeout(() => { drawSoon = 0; render(); }, 800); return; }
+  if (type === 'delay' && (value.ms > 0 || !R.locating)) { const s = R.asked?.[value.i]; if (s && $(`ms-${s.id}`)) $(`ms-${s.id}`).replaceChildren(...[ms({ ...s, delay: value.ms })].filter(Boolean)); return; }
+  if (type === 'delay') return;
   if (type === 'state') {
+    if (value.status === 'on' && (value.delay > 0 || value.mode === 'dns')) offerTile();
     if (value.status !== 'on') { traffic = null; ips = {}; } else if (value.since !== ips.at && (value.delay !== -1 || value.mode === 'dns')) loadIps();
   }
   render();
 };
-R.load().then(() => { render(); R.upkeep(); window.RahaPush('state', R.state); setInterval(() => R.upkeep(), 15 * 60e3); }, (e) => { $('page').textContent = e.message; });
+R.load().then(() => {
+  R.auto = true;
+  render(); R.upkeep(); R.locateSoon(); window.RahaPush('state', R.state); setInterval(() => R.upkeep(), 15 * 60e3);
+  if (early) adder(early); else if (R.wish && !R.active()) power(); else offerTile();
+}, (e) => { $('page').textContent = e.message; });

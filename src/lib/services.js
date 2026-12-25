@@ -82,4 +82,11 @@ const all = (id) => [...SERVICES[id].own, ...SERVICES[id].also];
 const serviceOf = (domain) => Object.keys(SERVICES).find((id) => SERVICES[id].own.some((d) => domain === d || domain.endsWith(`.${d}`)));
 const EVERY = [...new Set(Object.keys(SERVICES).flatMap(all))].sort();
 
-module.exports = { SERVICES, serviceOf, domainsOf: all, EVERY };
+/** Addresses a program talks to without ever asking for a name. Telegram's: https://core.telegram.org/resources/cidr.txt */
+const IPS = {
+  telegram: list(`91.108.4.0/22 91.108.8.0/22 91.108.12.0/22 91.108.16.0/22 91.108.20.0/22 91.108.56.0/22 91.105.192.0/23 149.154.160.0/20 185.76.151.0/24
+    2001:67c:4e8::/48 2001:b28:f23c::/48 2001:b28:f23d::/48 2001:b28:f23f::/48 2a0a:f280::/32`),
+};
+const ipsOf = (id) => IPS[id] || [];
+
+module.exports = { ipsOf, SERVICES, serviceOf, domainsOf: all, EVERY };

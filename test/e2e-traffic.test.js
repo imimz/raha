@@ -1,5 +1,6 @@
 'use strict';
 const c = require('./fixture');
+const { SITES } = require('../src/lib/place');
 const { test, assert, HIDDEN, curl, makeEngine, freePort, sleep, fakeProxy, dir, path, fs, http, execFile } = c;
 
 let servers; let webPort; let ports; let wgClient; let wgServer;
@@ -49,6 +50,11 @@ test('server test: good ones get a latency, dead -1, malformed -2', async () => 
   const got = {};
   await e.testServers([...servers, ...extra], (id, ms) => { got[id] = ms; });
   assert.equal(got.dead, -1); assert.equal(got.bad, -2);
+  // Those that answer also tell where they are, if somebody wants to know.
+  const was = SITES.splice(0, SITES.length, `http://${HIDDEN}:${webPort}/`, `http://${HIDDEN}:${webPort}/trace`);
+  const at = {};
+  try { await e.testServers([...servers, ...extra], () => {}, { workDir: path.join(dir, 'where'), want: (s) => s !== servers[0], found: (id, c) => { at[id] = c; } }); } finally { SITES.splice(0, SITES.length, ...was); }
+  assert.deepEqual(at, Object.fromEntries(servers.slice(1).map((s) => [s.id, 'DE'])));
   for (const s of servers) assert.ok(got[s.id] > 0, `${s.name}: ${got[s.id]}`);
 });
 

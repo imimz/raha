@@ -415,15 +415,17 @@ function paintMs(el, d) {
   el.replaceChildren(...(d > 0 ? [`${d} ms`, h('i', { class: 'bars' }, h('b'), h('b'), h('b'))] : d === -1 ? ['بی‌جواب'] : d === -2 ? ['خراب'] : []));
   return el;
 }
-/** Subscriptions put a flag in the name. Windows has no pictures of flags, so they come from a font of our own. */
+/** Windows has no pictures of flags, so they come from a font of our own. */
 const FLAG = /[\u{1F1E6}-\u{1F1FF}]{2}/u;
-const flagOf = (name) => FLAG.exec(name)?.[0] || '';
 const codeOf = (flag) => [...flag].map((c) => String.fromCharCode(c.codePointAt(0) - 0x1F1E6 + 65)).join('');
+const flagOf = (code) => String.fromCodePoint(...[...code].map((c) => c.charCodeAt(0) - 65 + 0x1F1E6));
+/** Where the server is: as it answered itself, and until then what its name says. */
+const placeOf = (s) => (/^[A-Z]{2}$/.test(s.country) ? s.country : codeOf(FLAG.exec(s.name)?.[0] || ''));
 const plainName = (name) => name.replace(FLAG, ' ').replace(/\s+/g, ' ').trim().replace(/^[-|·_ ]+/, '') || name;
 /** What a server looks like in every list: where it is, its name, and how it is reached. */
 function serverFace(s) {
-  const c = flagOf(s.name);
-  return [c ? h('span', { class: 'tile flag', title: country(codeOf(c)), role: 'img', 'aria-label': country(codeOf(c)) }, c) : h('span', { class: 'tile' }, icon('servers')),
+  const c = placeOf(s);
+  return [c ? h('span', { class: 'tile flag', title: country(c), role: 'img', 'aria-label': country(c) }, flagOf(c)) : h('span', { class: 'tile' }, icon('servers')),
     h('span', { class: 'name' }, h('span', { class: 'cut', title: s.name }, h('bdi', null, plainName(s.name))),
       s.ok ? h('span', { class: 'meta' }, h('span', { class: 'chip ltr' }, `${TYPE[s.type] || s.type}${NET[s.net] ? ` ${NET[s.net]}` : ''}`), !s.secure && h('span', { class: 'chip warn' }, 'بدون رمزنگاری'),
         s.unchecked && h('span', { title: 'گواهی این سرور بررسی نمی‌شود', role: 'img', 'aria-label': 'گواهی این سرور بررسی نمی‌شود' }, icon('warn')), h('span', { class: 'cut ltr' }, s.server))

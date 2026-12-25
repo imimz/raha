@@ -11,6 +11,7 @@ const { SystemProxy } = require('./lib/sysproxy');
 const { APPS, SiteProxy, cleanRule, related } = require('./lib/sites');
 const { DEFAULTS, DNS_REMOTE, DNS_DIRECT, DNS_ALL, RULE_TYPES, parseDns, buildConfig } = require('./lib/config');
 const library = require('./lib/library');
+const place = require('./lib/place');
 const updates = require('./lib/updates');
 const selfupdate = require('./lib/selfupdate');
 const warp = require('./lib/warp');
@@ -214,6 +215,7 @@ function changed({ now = false } = {}) {
     if (active() && vpnServer && data.settings.mode !== 'dns') dirty = true;
   }
   syncProxy();
+  if (proxyReady) locateSoon();
   clearTimeout(saveTimer);
   if (now) store.save(); else saveTimer = setTimeout(() => store.save(), 300);
   push('snapshot', snapshot());
@@ -309,6 +311,41 @@ function updateRules() {
   };
   updating ||= updates.updateRules(smartFetch, rulesDir, { check }).finally(() => { updating = null; });
   return updating;
+}
+
+// --- where the servers are ------------------------------------------------------------------
+const tried = new Set(); // since the start of the program
+let locating = false;
+let locateTimer; let showTimer;
+/** New servers are asked for their country by themselves, a moment after they were added. */
+function locateSoon() {
+  clearTimeout(locateTimer);
+  if (!locating && place.due(data.servers, tried).length) locateTimer = setTimeout(() => locate().catch(() => {}), 1500);
+}
+function foundPlace(id, country) {
+  const s = data.servers.find((x) => x.id === id);
+  if (!s) return;
+  place.settle(data.servers, s.raw, country);
+  // Not through changed(): nothing that is running depends on it. A long list must not be drawn again for each one.
+  showTimer ||= setTimeout(() => { showTimer = null; if (quitting) return; store.save(); push('snapshot', snapshot()); }, 800);
+}
+async function locate() {
+  if (locating || testing || quitting) return; // the end of a test comes back here
+  const list = place.due(data.servers, tried);
+  if (!list.length) return;
+  locating = true;
+  let answered = false;
+  const silent = [];
+  for (const s of list) tried.add(s.raw);
+  try {
+    // One without an answer is not marked as dead: nobody asked, and it may be this computer that is offline.
+    await engine.testServers(list, (id, ms) => {
+      const s = data.servers.find((x) => x.id === id);
+      if (!s) return;
+      if (ms > 0) { answered = true; s.delay = ms; push('delay', { id, ms }); } else silent.push(s.raw);
+    }, { workDir: path.join(engine.workDir, 'locate'), want: () => true, found: foundPlace });
+    if (answered) for (const raw of silent) place.settle(data.servers, raw, '');
+  } finally { locating = false; locateSoon(); }
 }
 
 // --- calls from the window ----------------------------------------------------------------
@@ -410,7 +447,7 @@ const api = {
       await engine.testServers(list, (id, ms) => {
         const s = data.servers.find((x) => x.id === id);
         if (s) { s.delay = ms; push('delay', { id, ms }); }
-      });
+      }, { want: (s) => place.stale(s), found: foundPlace });
     } finally { testing = false; changed(); }
   },
   // Raha's own traffic never enters the tunnel, so it is no choice.
@@ -718,6 +755,7 @@ app.whenReady().then(async () => {
   if (Object.values(CORES).some(({ key }) => data[key])) await versions; // decides which core to start
   proxyReady = true;
   syncProxy();
+  locateSoon();
   if (engine.wanted) return; // the user was quicker
   if (argv.includes('--connect') || data.settings.autoConnect) api.connect();
 });

@@ -35,7 +35,10 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import app.raha.core.Box;
 import app.raha.core.Core;
 import app.raha.core.Host;
 
@@ -63,7 +66,7 @@ final class Bridge {
         Context c = activity;
         switch (name) {
             case "load": return new JSONObject().put("data", Files.text(Files.data(c))).put("state", State.json()).put("version", version(c)).put("abi", Build.SUPPORTED_ABIS[0])
-                    .put("sdk", Build.VERSION.SDK_INT).put("rules", rules(c)).put("rulesDir", Files.rules(c).getPath()).put("core", core(c)).put("pkg", c.getPackageName());
+                    .put("sdk", Build.VERSION.SDK_INT).put("rules", rules(c)).put("rulesDir", Files.rules(c).getPath()).put("core", core(c)).put("pkg", c.getPackageName()).put("connect", MainActivity.takeWish());
             case "save": Files.write(Files.data(c), a.getString(0)); return null;
             case "saveRun": Files.write(Files.run(c), a.getString(0)); return null;
             case "connect": activity.connect(id); return LATER;
@@ -88,6 +91,7 @@ final class Bridge {
             case "wgPing": return Core.wgPing(a.getString(0));
             case "install": Installer.run(c, a.getString(0), a.getLong(1), a.getString(2)); return null;
             case "cancelInstall": Installer.cancel(); return null;
+            case "tile": activity.offerTile(id, a.getBoolean(0)); return LATER;
             case "bars": activity.bars(a.getBoolean(0)); return null;
             default: throw new IOException("unknown call " + name);
         }
@@ -170,6 +174,7 @@ final class Bridge {
                 @Override public String lookup(String network, String name) throws Exception { return Networks.get(c).lookup("ip4".equals(network), name); }
                 @Override public void log(String line) { /* a dead server is not worth a line */ }
             });
+            JSONArray where = run.optJSONArray("where");
             AtomicInteger next = new AtomicInteger();
             Thread[] all = new Thread[Math.min(12, count)];
             for (int t = 0; t < all.length; t++) {
@@ -178,13 +183,30 @@ final class Bridge {
                         if (r.core() == null) return;
                         int ms = r.delay("test-in", "t" + i, 7000);
                         if (r.core() == null) return;
-                        try { State.push("delay", new JSONObject().put("i", i).put("ms", ms)); } catch (JSONException ignored) { /* cannot happen */ }
+                        try {
+                            State.push("delay", new JSONObject().put("i", i).put("ms", ms));
+                            if (ms > 0 && where != null && where.optBoolean(i)) State.push("place", new JSONObject().put("i", i).put("country", country(r, "t" + i, run.getJSONArray("places"))));
+                        } catch (JSONException ignored) { /* cannot happen */ }
                     }
                 }, "test");
                 all[t].start();
             }
             for (Thread t : all) t.join();
         } finally { r.stop(); if (test == r) test = null; }
+    }
+
+    /** The country the server is in, asked through it; the same as in src/lib/place.js. */
+    private static final Pattern COUNTRY = Pattern.compile("(?m)^(?:loc=)?([A-Z]{2})$");
+    private static String country(Runner r, String user, JSONArray sites) {
+        for (int i = 0; i < sites.length(); i++) {
+            Box c = r.core();
+            if (c == null) break;
+            try {
+                Matcher m = COUNTRY.matcher(c.get("test-in", user, sites.getString(i), 8000));
+                if (m.find() && !m.group(1).equals("XX")) return m.group(1);
+            } catch (Exception e) { /* the next one */ }
+        }
+        return "";
     }
 
     /** Apps with an icon in the launcher first; the others only as "system". */

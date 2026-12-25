@@ -179,3 +179,66 @@ test('a new version is offered only when it is newer and has a file for Android'
   await logic.installUpdate();
   assert.deepEqual(calls.find(([c]) => c === 'install').slice(1), ['https://github.com/imimz/raha/releases/download/v1.0.10/Raha-Android-1.0.10.apk', 0, sum]);
 });
+
+test('only the chosen sites: everything else goes direct, and no setting makes the core refuse it', async () => {
+  const { logic, run } = await make();
+  await logic.add(LINKS);
+  const cfg = async () => { const r = await run(); assert.equal(accepted('sing-box.exe', r.config), ''); return JSON.parse(r.config); };
+  logic.set({ siteMode: 'only', selected: logic.data.servers[0].id });
+  assert.equal((await cfg()).route.final, 'proxy', 'nothing chosen yet');
+  assert.equal(logic.sitesOnly(), false);
+  logic.set({ rules: [{ id: '1', type: 'domain_suffix', value: 'telegram.org', action: 'proxy' }, { id: '2', type: 'domain_suffix', value: 'example.com', action: 'block' }] });
+  assert.equal(logic.sitesOnly(), true);
+  const c = await cfg();
+  assert.equal(c.route.final, 'direct');
+  const rule = c.route.rules.find((r) => r.outbound === 'proxy' && r.domain_suffix);
+  assert.ok(rule.domain_suffix.includes('t.me') && rule.ip_cidr.includes('149.154.160.0/20'));
+  assert.ok(c.dns.rules.some((r) => r.server === 'dns-fake' && r.domain_suffix.includes('telegram.org')));
+  assert.equal(c.dns.final, 'dns-direct');
+  logic.data.warp = { privateKey: KEY, peerKey: KEY, addresses: ['172.16.0.2/32'], reserved: [1, 2, 3], endpoint: '162.159.192.1:2408' };
+  logic.set({ rules: [...logic.data.settings.rules, { id: '3', type: 'ip_cidr', value: '1.2.3.0/24', action: 'proxy' }, { id: '4', type: 'port', value: '5222', action: 'proxy' }, { id: '5', type: 'domain_keyword', value: 'tube', action: 'proxy' }] });
+  for (const p of [{ selected: 'warp' }, { warpMode: 'after', selected: logic.data.servers[0].id }, { warpMode: 'before' }, { warpMode: 'off', selected: 'auto', ipv6: true, blockQuic: true }]) { logic.set(p); assert.equal((await cfg()).route.final, 'direct', JSON.stringify(p)); }
+  logic.set({ mode: 'dns' });
+  assert.equal(logic.sitesOnly(), false);
+  await cfg();
+});
+
+test('changes to the sites are applied by themselves, others wait for the user', async () => {
+  const { logic, calls } = await make();
+  await logic.add(LINKS);
+  const connects = () => calls.filter(([c]) => c === 'connect').length;
+  const later = () => new Promise((r) => setTimeout(r, 1500));
+  logic.set({ siteMode: 'only' }); await later();
+  assert.equal(connects(), 0, 'not while it is off');
+  logic.heard('state', { status: 'on', delay: 5 });
+  logic.set({ blockAds: true });
+  logic.set({ rules: [{ id: '1', type: 'domain_suffix', value: 'x.com', action: 'proxy' }] });
+  assert.equal(logic.dirty, false);
+  await later();
+  assert.equal(connects(), 1, 'several taps, one new start');
+  logic.set({ mtu: 1300 }); await later();
+  assert.equal(logic.dirty, true); assert.equal(connects(), 1);
+});
+
+test('new servers are asked where they are, once; silence is no verdict', async () => {
+  let logic; let answer = () => {}; const asked = [];
+  const made = await make(null, { test: async (r, count) => { asked.push([count, r.where]); for (let i = 0; i < count; i++) await answer(i); } });
+  ({ logic } = made);
+  await logic.add(LINKS);
+  assert.equal(asked.length, 0);
+  // Offline: nobody answers, nothing is noted down.
+  answer = (i) => logic.heard('delay', { i, ms: -1 });
+  await logic.locate();
+  assert.deepEqual(asked, [[4, [true, true, true, true]]]);
+  assert.ok(logic.data.servers.every((s) => s.delay === undefined && s.asked === undefined));
+  assert.equal(logic.locate(), null, 'not again and again');
+  logic.tried.clear();
+  answer = (i) => { logic.heard('delay', { i, ms: i ? 50 : -1 }); if (i) logic.heard('place', { i, country: i === 1 ? 'DE' : i === 2 ? 'FR' : '' }); };
+  await logic.locate();
+  assert.deepEqual(logic.data.servers.map((s) => s.country), [undefined, 'DE', 'FR', undefined]);
+  assert.ok(logic.data.servers.every((s) => s.asked));
+  // A test the user starts asks again only where it is unknown.
+  await logic.test();
+  assert.deepEqual(asked.at(-1), [4, [true, false, false, true]]);
+  assert.equal(logic.data.servers[0].delay, -1);
+});

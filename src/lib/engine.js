@@ -254,7 +254,7 @@ class Engine extends EventEmitter {
   }
 
   /** Latency of many servers, measured beside the connection. */
-  testServers(servers, onResult) { return testServers(servers, onResult, this.bench()); }
+  testServers(servers, onResult, more) { return testServers(servers, onResult, { ...this.bench(), ...more }); }
 
   bench() { return { workDir: this.workDir, corePath: this.corePath(), xrayPath: this.xrayPath(), settings: this.getState().settings }; }
 

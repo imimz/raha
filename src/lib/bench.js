@@ -32,7 +32,10 @@ async function dropInvalid(servers, { workDir, corePath, xrayPath, settings }) {
   return servers.filter((x) => good.has(x));
 }
 
-/** Latency of many servers: one real HTTP request through each. -1 = no answer, -2 = unusable. */
+/**
+ * Latency of many servers: one real HTTP request through each. -1 = no answer, -2 = unusable.
+ * @param {object} o as above, and { want: (server) => boolean, found: (id, country) => void } to ask where they are too
+ */
 async function testServers(servers, onResult, o) {
   const { workDir, corePath, xrayPath, settings } = o;
   const good = await dropInvalid(servers.filter((x) => x.outbound), o);
@@ -51,7 +54,10 @@ async function testServers(servers, onResult, o) {
     await Promise.all(Array.from({ length: 16 }, async () => {
       while (next < good.length) {
         const i = next++;
-        onResult(good[i].id, await probe.delay(runtime.probePort, settings.testUrl, 7000, `t${i}:${core.secret}`) ?? -1);
+        const login = `t${i}:${core.secret}`;
+        const ms = await probe.delay(runtime.probePort, settings.testUrl, 7000, login) ?? -1;
+        onResult(good[i].id, ms);
+        if (ms > 0 && o.want?.(good[i])) o.found(good[i].id, await probe.country(runtime.probePort, login));
       }
     }));
   } finally { await Promise.all([core.stop(), xray.stop()]); }

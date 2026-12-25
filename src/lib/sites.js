@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const http = require('http');
 const net = require('net');
 const { isOurPac, isOurPlain, PLAIN_HOST } = require('./sysproxy');
-const { serviceOf, domainsOf } = require('./services');
+const { serviceOf, domainsOf, ipsOf } = require('./services');
 
 /**
  * Pictures, video and scripts of big sites come from other domains; without them a page opens half.
@@ -74,6 +74,9 @@ function related(r) {
   });
   return [...new Set(more)].filter((d) => !own.includes(d));
 }
+
+/** Addresses that go along with them, for programs that connect without a name. */
+const relatedIps = (r) => (r.type === 'domain_suffix' && r.action === 'proxy' ? [...new Set(split(r.value).flatMap((v) => ipsOf(serviceOf(v))))] : []);
 
 /** What the browser has to bring to the proxy; which way each goes from there is up to the core. */
 function wanted(rules) {
@@ -212,4 +215,4 @@ class SiteProxy {
   }
 }
 
-module.exports = { APPS, appRules, SiteProxy, cleanRule, related, wanted, pacScript, split };
+module.exports = { APPS, appRules, SiteProxy, cleanRule, related, relatedIps, wanted, pacScript, split };

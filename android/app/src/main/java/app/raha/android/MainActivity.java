@@ -3,13 +3,16 @@ package app.raha.android;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.StatusBarManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.net.VpnService;
 import android.os.Build;
@@ -38,6 +41,10 @@ public final class MainActivity extends Activity implements State.Listener {
     /** Not a real site: requests for it never leave the app, they are answered from its files below. */
     private static final String HOME = "https://raha.invalid/";
     private static final int VPN = 1, OPEN = 2, SAVE = 3;
+
+    /** The button above was pressed, but only the window can ask for the permission. Not an extra of the intent, which any app could send. */
+    static volatile boolean wish;
+    static boolean takeWish() { boolean w = wish; wish = false; return w; }
 
     private WebView web;
     private FrameLayout root;
@@ -144,7 +151,7 @@ public final class MainActivity extends Activity implements State.Listener {
 
     // --- links and texts from other apps ---
 
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); take(i); give(); }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); take(i); give(); if (loaded && takeWish()) on("connect", true); }
 
     private void take(Intent i) {
         if (i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
@@ -178,6 +185,24 @@ public final class MainActivity extends Activity implements State.Listener {
         Intent ask = VpnService.prepare(this);
         if (ask == null) { waiting = -1; RahaService.start(this); reply(id, null, true); return; }
         try { startActivityForResult(ask, VPN); } catch (Exception e) { waiting = -1; reply(id, "این گوشی اجازه‌ی VPN نمی‌دهد", null); }
+    }
+
+    /**
+     * Android's own question whether the button may be put into the quick settings, from Android 13 on.
+     * By itself (not asked for by the user) only once. Answers: added, declined, manual (an older phone) or "" (not now).
+     */
+    void offerTile(int id, boolean asked) {
+        runOnUiThread(() -> {
+            if (!asked && (Tile.isAdded(this) || Tile.wasOffered(this))) { reply(id, null, ""); return; }
+            if (Build.VERSION.SDK_INT < 33) { Tile.offered(this); reply(id, null, "manual"); return; }
+            getSystemService(StatusBarManager.class).requestAddTileService(new ComponentName(this, Tile.class), getString(R.string.app_name),
+                    Icon.createWithResource(this, R.drawable.ic_stat), getMainExecutor(), r -> {
+                        boolean in = r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED || r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED;
+                        if (in) Tile.added(this, true);
+                        if (in || r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED) Tile.offered(this);
+                        reply(id, null, in ? "added" : r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED ? "declined" : asked ? "manual" : "");
+                    });
+        });
     }
 
     void paste(int id) {

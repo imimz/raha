@@ -2,7 +2,7 @@
 // Builds a complete sing-box 1.14 configuration from the app's settings.
 const net = require('net');
 const path = require('path');
-const { appRules, cleanRule, related, split, wanted } = require('./sites');
+const { appRules, cleanRule, related, relatedIps, split, wanted } = require('./sites');
 const { EVERY } = require('./services');
 const { isXray, xrayHosts, buildXrayConfig, USER } = require('./xray');
 
@@ -125,6 +125,8 @@ function userRule(raw) {
     rule.process_path_regex = values.map((v) => `(?i)\\\\${escapeRe(v)}$`);
   } else {
     rule[r.type] = values;
+    const ips = relatedIps(r);
+    if (ips.length) rule.ip_cidr = ips; // the core takes a name or an address as a match
   }
   return rule;
 }
@@ -258,7 +260,9 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
 
   // Which way does unmatched traffic go?
   const appMode = dnsOnly || pool || !s.apps.length ? 'all' : s.appMode;
-  const final = dnsOnly || appMode === 'only' ? 'direct' : exit;
+  // On the phone the tunnel can be for the user's own sites only (siteMode). Without any there would be nothing left to it.
+  const sitesOnly = !dnsOnly && !pool && s.siteMode === 'only' && s.rules.some((r) => r.enabled !== false && r.action === 'proxy' && userRule(r));
+  const final = dnsOnly || appMode === 'only' || sitesOnly ? 'direct' : exit;
   const appRule = appMode === 'all' ? null : { process_path_regex: s.apps.map(appRegex) };
 
   // --- rule files -----------------------------------------------------------
@@ -307,6 +311,11 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
   // to each connection, and each path then resolves it on its own side.
   const fake = tun && !dnsOnly && (s.fakeIp || appMode !== 'all');
 
+  // WireGuard needs an IP, and would otherwise look names up on the direct side.
+  const exitIsWg = endpoints.some((e) => e.tag === exit)
+    || (exit === 'proxy' && servers.some((x) => x.outbound?.type === 'wireguard'));
+  const viaRemoteDns = (match) => (exitIsWg && final === 'direct' ? [{ ...match, action: 'resolve', server: 'dns-remote' }] : []);
+
   const customDns = { direct: [], proxy: [] };
   const custom = [];
   for (const r of s.rules) {
@@ -315,8 +324,10 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
     if (!m) continue;
     if (r.action === 'block') custom.push({ ...m, action: 'reject' });
     else {
+      if (sitesOnly && r.action === 'proxy') custom.push(...viaRemoteDns(m));
       custom.push(...(r.action === 'proxy' ? toExit(m) : [{ ...m, outbound: 'direct' }]));
-      if (/^domain/.test(r.type)) customDns[r.action === 'proxy' ? 'proxy' : 'direct'].push(m);
+      const { ip_cidr, ...names } = m;
+      if (/^domain/.test(r.type)) customDns[r.action === 'proxy' ? 'proxy' : 'direct'].push(names);
     }
   }
   if (!dnsOnly) {
@@ -325,6 +336,11 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
       dnsRules.push({ domain_suffix: ['msftconnecttest.com', 'msftncsi.com'], server: 'dns-direct' });
       dnsServers.push({ type: 'fakeip', tag: 'dns-fake', inet4_range: '198.18.0.0/15', inet6_range: 'fc00::/18' });
       dnsRules.push({ query_type: ['A', 'AAAA'], server: 'dns-fake' });
+    } else if (sitesOnly && customDns.proxy.length) {
+      // The chosen sites get made-up addresses, so that a connection to one is known even if it does not say its name.
+      // No HTTPS records for them: with those a browser may hide the name (ECH) and go to a real address.
+      dnsServers.push({ type: 'fakeip', tag: 'dns-fake', inet4_range: '198.18.0.0/15', inet6_range: 'fc00::/18' });
+      for (const m of customDns.proxy) dnsRules.push({ ...m, query_type: ['A', 'AAAA'], server: 'dns-fake' }, { ...m, query_type: ['HTTPS'], action: 'predefined', rcode: 'NOERROR' });
     }
     for (const m of customDns.direct) dnsRules.push({ ...m, server: 'dns-direct' });
     for (const m of customDns.proxy) dnsRules.push({ ...m, server: 'dns-remote' });
@@ -336,11 +352,6 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
   }
 
   // --- routing -----------------------------------------------------------------
-  // WireGuard needs an IP, and would otherwise look names up on the direct side.
-  const exitIsWg = endpoints.some((e) => e.tag === exit)
-    || (exit === 'proxy' && servers.some((x) => x.outbound?.type === 'wireguard'));
-  const viaRemoteDns = (match) => (exitIsWg && final === 'direct' ? [{ ...match, action: 'resolve', server: 'dns-remote' }] : []);
-
   const lan = pool && s.allowLan && !!s.lanPassword;
   const rules = link.rule(warpMode === 'before' ? 'warp' : 'direct');
   if (runtime.probePort) rules.push(...viaRemoteDns({ inbound: 'probe-in' }));

@@ -3,7 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
+const https = require('https');
 const net = require('net');
+const path = require('path');
+const { execFileSync } = require('child_process');
 const probe = require('../src/lib/probe');
 
 const listen = (s) => new Promise((r) => { s.listen(0, '127.0.0.1', () => r(s.address().port)); });
@@ -42,4 +45,21 @@ test('ping', async (t) => {
   site = (q, r) => r.writeHead(502).end();
   assert.equal(await probe.delay(port, url, 2000), null, 'an error page is no answer');
   assert.equal(await probe.delay(1, url, 2000), null, 'closed port');
+});
+
+test('a page over https is fetched through the proxy, never past it', async (t) => {
+  const pem = execFileSync(path.join(__dirname, '..', 'resources', 'core', 'sing-box.exe'), ['generate', 'tls-keypair', 'site.test'], { encoding: 'utf8', windowsHide: true });
+  const web = https.createServer({ key: pem, cert: pem }, (q, r) => r.end(`fl=1\nip=203.0.113.7\nloc=DE\nwarp=off\nhost=${q.headers.host}\n`));
+  const webPort = await listen(web);
+  const proxy = http.createServer();
+  const opened = [];
+  proxy.on('connect', (q, s) => { opened.push(q.url); s.on('error', () => {}); const c = net.connect(webPort, '127.0.0.1', () => { s.write('HTTP/1.1 200 OK\r\n\r\n'); c.pipe(s); s.pipe(c); }); c.on('error', () => s.destroy()); });
+  const port = await listen(proxy);
+  const was = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'; // the site's certificate is made for this test
+  t.after(() => { if (was === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = was; for (const s of [web, proxy]) { s.closeAllConnections(); s.close(); } });
+  assert.match((await probe.get(port, 'https://site.test/x')).body, /host=site\.test/);
+  assert.deepEqual(await probe.publicIp(port), { ip: '203.0.113.7', country: 'DE', warp: false });
+  assert.equal(await probe.country(port), 'DE');
+  assert.deepEqual(opened, ['site.test:443', 'www.cloudflare.com:443', 'www.cloudflare.com:443']);
 });

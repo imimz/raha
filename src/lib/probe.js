@@ -2,6 +2,7 @@
 // Requests sent through one of the core's local ports.
 const http = require('http');
 const tls = require('tls');
+const { SITES, countryIn } = require('./place');
 
 /**
  * GET a URL through an HTTP proxy on localhost. Resolves to { status, body, ms }.
@@ -36,7 +37,10 @@ function get(proxyPort, url, timeout = 8000, login = '') {
       if (res.statusCode !== 200) { fail(new Error(`proxy ${res.statusCode}`)); return; }
       const secure = tls.connect({ socket, servername: u.hostname.replace(/^\[|\]$/g, '') });
       secure.on('error', fail);
-      http.get({ agent: false, createConnection: () => secure, host: u.hostname, path: u.pathname + u.search, headers: { Host: u.host, Connection: 'close' } }, read).on('error', fail);
+      // By an agent of its own: given as an option beside `agent: false` the socket is ignored, and the request goes out past the proxy.
+      const agent = new http.Agent();
+      agent.createConnection = () => secure;
+      http.get({ agent, host: u.hostname, path: u.pathname + u.search, headers: { Host: u.host, Connection: 'close' } }, read).on('error', fail);
     });
     req.end();
   });
@@ -96,4 +100,14 @@ async function publicIp(port, login) {
   return { ip: o.ip, country: o.loc, warp: o.warp === 'on' || o.warp === 'plus' };
 }
 
-module.exports = { get, delay, publicIp };
+/** The country the other end is in, as two letters; '' if nobody would say. */
+async function country(port, login) {
+  for (const url of SITES) {
+    const r = await get(port, url, 8000, login).catch(() => null);
+    const c = r?.status === 200 && countryIn(r.body);
+    if (c) return c;
+  }
+  return '';
+}
+
+module.exports = { get, delay, publicIp, country };

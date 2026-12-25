@@ -80,11 +80,13 @@ function applySub(data, sub, body, headers = {}) {
   const fresh = toServers(parsed, sub.id);
   const old = data.servers.filter((s) => s.groupId === sub.id);
   // A panel that renews its links gives the "same" server a new id; the name still tells.
-  const before = new Map([...old.map((s) => [s.name, { off: s.off }]), ...old.map((s) => [s.id, s])]);
+  const before = new Map([...old.map((s) => [s.name, { off: s.off, country: s.country }]), ...old.map((s) => [s.id, s])]);
   for (const s of fresh) {
     const was = before.get(s.id) || before.get(s.name);
     if (was?.delay !== undefined) s.delay = was.delay;
     if (was?.off) s.off = true;
+    if (was?.country) s.country = was.country;
+    if (was?.asked) s.asked = was.asked;
   }
   const key = sub.proxy ? 'poolMain' : 'selected';
   const picked = old.find((s) => s.id === data.settings[key]);

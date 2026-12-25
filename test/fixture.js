@@ -54,7 +54,7 @@ function makePool(name, list, settings = {}) {
 }
 
 async function setup() {
-  web = http.createServer((q, r) => { if (q.url === '/generate_204') { r.writeHead(204).end(); } else if (/^\/slow(er)?$/.test(q.url)) { r.write('x'); setTimeout(() => r.end(), q.url === '/slow' ? 5000 : 40000); } else r.end('through-the-tunnel'); });
+  web = http.createServer((q, r) => { if (q.url === '/generate_204') { r.writeHead(204).end(); } else if (q.url === '/trace') r.end('fl=1\nh=x\nloc=DE\ntls=off\n'); else if (/^\/slow(er)?$/.test(q.url)) { r.write('x'); setTimeout(() => r.end(), q.url === '/slow' ? 5000 : 40000); } else r.end('through-the-tunnel'); });
   await new Promise((r) => web.listen(0, '127.0.0.1', r));
   webPort = web.address().port;
   const pem = gen('tls-keypair', 'srv.test');
