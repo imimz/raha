@@ -39,6 +39,7 @@ import app.raha.core.Host;
 public final class RahaService extends VpnService {
     static final String STOP = "app.raha.android.STOP";
     private static final String CHANNEL = "vpn";
+    private static final int RUNNING = 1, ENDED = 2; // notifications
     private static final int[] WAITS = {1, 2, 4, 8, 15};
 
     private static volatile RahaService alive;
@@ -95,6 +96,11 @@ public final class RahaService extends VpnService {
             if (tun != null) setUnderlyingNetworks(n == null ? null : new Network[]{n});
             Box c = runner == null ? null : runner.core();
             if (c != null) c.networkChanged();
+            // Whether it still works is asked again now, not at the next regular check minutes later.
+            if (c == null || !State.status.equals("on")) return;
+            boolean asks = !State.mode.equals("dns"); // there no server is asked
+            if (n == null) answer(-1, NO_NETWORK); else if (!asks) answer(-1, "");
+            if (asks) check(ticket, n == null ? 20 : 2);
         };
         doze = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
@@ -117,7 +123,7 @@ public final class RahaService extends VpnService {
     }
 
     /** Another VPN app took over, or the permission was withdrawn. */
-    @Override public void onRevoke() { if (!State.mode.equals("proxy")) halt(""); }
+    @Override public void onRevoke() { if (!State.mode.equals("proxy")) halt("از بیرون رها قطع شد؛ شاید یک VPN دیگر روشن شده."); }
 
     @Override public void onDestroy() {
         ticket++;
@@ -157,10 +163,11 @@ public final class RahaService extends VpnService {
                 runner = r;
                 r.start(new Phone());
                 if (mine != ticket) { teardown(); return; }
+                lastAt = lastUp = lastDown = 0;
+                speedUp = speedDown = 0;
                 State.since = System.currentTimeMillis();
                 set("on", "");
                 show();
-                lastAt = 0;
                 ticker = clock.scheduleWithFixedDelay(this::tick, 0, 1, TimeUnit.SECONDS);
                 if (run.optBoolean("probe", true)) check(mine, 0);
             } catch (Throwable e) {
@@ -183,41 +190,54 @@ public final class RahaService extends VpnService {
         if (retries >= WAITS.length) { halt(why); return; }
         int wait = WAITS[retries++];
         set("connecting", "");
+        refresh();
         try { clock.schedule(() -> { if (mine == ticket) begin(mine); }, wait, TimeUnit.SECONDS); } catch (Exception ended) { /* closing */ }
     }
 
+    private static final String NO_NETWORK = "گوشی به اینترنت وصل نیست.";
+    private volatile int asked; // only the newest row of checks goes on
+
     /** A connection that carries nothing is no success, so the server is asked, at once and then now and again. */
-    private void check(int mine, int wait) {
+    private synchronized void check(int mine, int wait) {
+        int turn = ++asked;
+        ScheduledFuture<?> old = watch;
+        if (old != null) old.cancel(false);
         try {
             watch = clock.schedule(() -> new Thread(() -> {
                 Runner r = runner;
-                if (mine != ticket || r == null) return;
+                if (mine != ticket || turn != asked || r == null) return;
                 int ms = r.delay("probe-in", Runner.USER, 8000);
-                if (ms < 0 && mine == ticket) ms = r.delay("probe-in", Runner.USER, 8000);
-                if (mine != ticket || !State.status.equals("on")) return;
-                String warning = ms > 0 ? "" : Networks.get(this).current() == null ? "گوشی به اینترنت وصل نیست." : r.run.optString("noAnswer");
-                boolean changed = !warning.equals(State.warning);
-                State.delay = ms;
-                State.warning = warning;
-                State.push("state", State.json());
-                if (changed) show();
+                if (ms < 0 && mine == ticket && turn == asked) ms = r.delay("probe-in", Runner.USER, 8000);
+                if (mine != ticket || turn != asked || !State.status.equals("on")) return;
+                String warning = ms > 0 ? "" : Networks.get(this).current() == null ? NO_NETWORK : r.run.optString("noAnswer");
+                answer(ms, warning);
                 check(mine, warning.isEmpty() ? 300 : 20);
             }, "check").start(), wait, TimeUnit.SECONDS);
         } catch (Exception ended) { /* closing */ }
     }
 
+    private void answer(int ms, String warning) {
+        State.delay = ms;
+        State.warning = warning;
+        State.push("state", State.json());
+        refresh();
+    }
+
     private void tick() {
         try {
             Runner r = runner;
-            // With nobody looking, once a minute is enough to keep the day's total.
+            // The notification can only be seen while the screen is on; with nobody looking, once a minute is enough to keep the day's total.
             long now = System.currentTimeMillis();
-            if (r == null || r.core() == null || (State.listeners.isEmpty() && now - lastAt < 60_000)) return;
+            boolean seen = getSystemService(PowerManager.class).isInteractive();
+            if (r == null || r.core() == null || (State.listeners.isEmpty() && now - lastAt < (seen ? 1_900 : 60_000))) return;
             JSONObject t = r.traffic();
             long up = t.optLong("up"), down = t.optLong("down");
             long grownUp = lastAt == 0 ? 0 : Math.max(0, up - lastUp), grownDown = lastAt == 0 ? 0 : Math.max(0, down - lastDown);
             double seconds = lastAt == 0 ? 1 : Math.max(0.2, (now - lastAt) / 1000.0);
             lastUp = up; lastDown = down; lastAt = now;
-            State.push("traffic", new JSONObject().put("up", grownUp / seconds).put("down", grownDown / seconds).put("total", up + down)
+            speedUp = grownUp / seconds; speedDown = grownDown / seconds;
+            if (seen) refresh();
+            State.push("traffic", new JSONObject().put("up", speedUp).put("down", speedDown).put("total", up + down)
                     .put("today", count(grownUp + grownDown)).put("active", r.core().activeServer("proxy")));
         } catch (Exception e) { State.log("traffic: " + e.getMessage()); }
     }
@@ -254,25 +274,94 @@ public final class RahaService extends VpnService {
         work.execute(() -> {
             teardown();
             set(error.isEmpty() ? "off" : "error", error);
-            stopForeground(STOP_FOREGROUND_REMOVE);
+            synchronized (bell) { shown = false; stopForeground(STOP_FOREGROUND_REMOVE); }
+            if (!error.isEmpty()) ended(error);
             stopSelf();
         });
     }
 
     // --- notification ---
 
+    private final Object bell = new Object();
+    private boolean shown;    // whether the notification may be there; guards against one that comes after the end
+    private String last = "";
+    private double speedUp, speedDown;
+
+    /** From here on the service is in the foreground, with its notification. */
     private void show() {
+        synchronized (bell) {
+            shown = true;
+            getSystemService(NotificationManager.class).cancel(ENDED);
+            Notification n = notification();
+            if (Build.VERSION.SDK_INT >= 34) startForeground(RUNNING, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            else startForeground(RUNNING, n);
+        }
+    }
+
+    /** New numbers; nothing is sent to Android when they would look the same. */
+    private void refresh() {
+        synchronized (bell) {
+            if (!shown || (title() + details()).equals(last)) return;
+            getSystemService(NotificationManager.class).notify(RUNNING, notification());
+        }
+    }
+
+    private String title() {
+        String name = State.name.isEmpty() ? "" : " · " + State.name;
+        if (!State.status.equals("on")) return (retries > 0 ? "قطع شد، در حال اتصال دوباره…" : "در حال اتصال…") + name;
+        String what = State.mode.equals("proxy") ? "پروکسی وصل است" : "وصل است";
+        return (State.warning.isEmpty() ? what : "وصل است، ولی جواب نمی‌آید") + name;
+    }
+
+    /** One line while folded: how fast it is right now. */
+    private String details() {
+        if (!State.status.equals("on")) return "";
+        if (!State.warning.isEmpty()) return State.warning;
+        if (State.mode.equals("dns")) return "IP عوض نمی‌شود؛ فقط DNS از رها می‌گذرد.";
+        return "↓ " + size(speedDown) + "/s   ↑ " + size(speedUp) + "/s" + (State.delay > 0 ? "   " + State.delay + " ms" : "");
+    }
+
+    /** Unfolded there is one line more: what this connection has used. The marks keep the numbers in order inside a Persian line. */
+    private String more() {
+        if (!State.status.equals("on") || State.mode.equals("dns")) return details();
+        return details() + "\nمصرف: \u2066↓ " + size(lastDown) + "   ↑ " + size(lastUp) + "\u2069";
+    }
+
+    static String size(double n) {
+        String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int i = 0;
+        while (n >= 1000 && i < 4) { n /= 1024; i++; }
+        return String.format(Locale.US, i > 1 && n < 100 ? "%.1f %s" : "%.0f %s", n, units[i]);
+    }
+
+    private Notification.Builder builder() {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, RahaService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
-        boolean on = State.status.equals("on");
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
-        b.setSmallIcon(R.drawable.ic_stat).setColor(0xff10796d).setOngoing(true).setShowWhen(false).setContentIntent(open)
-                .setContentTitle(!on ? "در حال اتصال…" : State.warning.isEmpty() ? "وصل است" : "وصل است، ولی جواب نمی‌آید")
-                .setContentText(on && !State.warning.isEmpty() ? State.warning : State.name)
+        return b.setSmallIcon(R.drawable.ic_stat).setColor(0xff10796d).setContentIntent(open).setOnlyAlertOnce(true);
+    }
+
+    private Notification notification() {
+        PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, RahaService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        String title = title(), details = details();
+        last = title + details;
+        Notification.Builder b = builder().setOngoing(true).setContentTitle(title).setContentText(details)
+                .setStyle(new Notification.BigTextStyle().bigText(more()))
                 .addAction(new Notification.Action.Builder(null, "قطع", stop).build());
+        // How long it has been on; Android counts this by itself.
+        boolean on = State.status.equals("on") && State.since > 0;
+        b.setShowWhen(on).setUsesChronometer(on);
+        if (on) b.setWhen(State.since);
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        else startForeground(1, b.build());
+        return b.build();
+    }
+
+    /** It ended, and not because the user wanted it to. Said only when the window, which says so itself, is not open. */
+    private void ended(String why) {
+        if (!State.listeners.isEmpty()) return;
+        Intent i = new Intent(this, RahaService.class);
+        PendingIntent again = Build.VERSION.SDK_INT >= 26 ? PendingIntent.getForegroundService(this, 3, i, PendingIntent.FLAG_IMMUTABLE) : PendingIntent.getService(this, 3, i, PendingIntent.FLAG_IMMUTABLE);
+        getSystemService(NotificationManager.class).notify(ENDED, builder().setAutoCancel(true).setContentTitle("قطع شد" + (State.name.isEmpty() ? "" : " · " + State.name)).setContentText(why)
+                .setStyle(new Notification.BigTextStyle().bigText(why)).addAction(new Notification.Action.Builder(null, "اتصال دوباره", again).build()).build());
     }
 
     // --- what the core asks of the phone ---

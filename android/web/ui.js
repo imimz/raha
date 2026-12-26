@@ -156,7 +156,7 @@ function home() {
   const s = S();
   const n = s.apps.length;
   const which = s.mode === 'proxy' ? 'فقط برنامه‌های روی پروکسی' : s.appMode === 'all' || !n ? 'همه‌ی برنامه‌ها از VPN می‌روند' : s.appMode === 'only' ? `فقط ${fa(n)} برنامه از VPN می‌رود` : `همه به‌جز ${fa(n)} برنامه از VPN می‌روند`;
-  const label = busy ? 'در حال اتصال…' : on() ? 'وصل است' : status === 'error' ? 'وصل نشد' : 'خاموش';
+  const label = busy ? 'در حال اتصال…' : on() ? 'وصل است' : status === 'error' ? 'وصل نیست' : 'خاموش';
   const text = busy ? 'چند لحظه صبر کن.' : status === 'error' ? error : on() ? warning || clock(Date.now() - since) : R.data.servers.length || s.mode === 'dns' ? 'برای وصل شدن بزن.' : 'اول یک سرور اضافه کن.';
   const c = chosen();
   const place = (k) => { const v = ips[k]; return !v ? 'در حال گرفتن IP…' : v.error ? 'IP معلوم نشد' : [country(v.country), ' · ', h('bdi', { class: 'ltr' }, v.ip)]; };
