@@ -5,7 +5,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.net.VpnService;
 import android.os.Build;
 import android.service.quicksettings.TileService;
 
@@ -36,7 +35,7 @@ public final class Tile extends TileService {
     @Override public void onClick() {
         if (State.active()) { RahaService.stop(this); return; }
         // Without the permission or a server only the window can help; there it goes on by itself.
-        if (VpnService.prepare(this) == null && Files.run(this).length() > 0) { RahaService.start(this); return; }
+        if (Files.run(this).length() > 0 && RahaService.allowed(this)) { RahaService.start(this); return; }
         MainActivity.wish = true;
         Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(PendingIntent.getActivity(this, 2, i, PendingIntent.FLAG_IMMUTABLE));

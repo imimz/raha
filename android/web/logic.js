@@ -3,7 +3,6 @@
 // Reading links, building configurations and handling subscriptions is the same code as on Windows (src/lib).
 const { DEFAULTS: WINDOWS, DNS_REMOTE, DNS_DIRECT, DNS_ALL, parseDns, buildConfig, buildTestConfig } = require('../../src/lib/config');
 const { isXray } = require('../../src/lib/xray');
-const { cleanRule, related } = require('../../src/lib/sites');
 const library = require('../../src/lib/library');
 const place = require('../../src/lib/place');
 const warp = require('../../src/lib/warp');
@@ -11,11 +10,13 @@ const warp = require('../../src/lib/warp');
 const DEFAULTS = {
   ...Object.fromEntries(['appMode', 'selected', 'mtu', 'ipv6', 'dnsRemote', 'dnsRemoteCustom', 'dnsDirect', 'dnsDirectCustom', 'dnsMode', 'dnsModeCustom', 'bypassIran', 'blockAds', 'blockQuic',
     'fragment', 'mux', 'warpMode', 'warpEndpoint', 'testUrl', 'subInterval', 'updateCheck', 'logLevel'].map((k) => [k, WINDOWS[k]])),
-  mode: 'tun', apps: [], rules: [], siteMode: 'all', theme: 'system', boot: false,
+  mode: 'tun', apps: [],
+  mixedPort: 2080, proxyToo: false, // the local proxy: a mode of its own, and beside the VPN once it was used
+  theme: 'system', boot: false,
   logLevel: 'warn', // more of it costs battery, and it would name every site visited
 };
 const ENUMS = {
-  mode: ['tun', 'dns'], appMode: ['all', 'only', 'except'], siteMode: ['all', 'only'], fragment: ['off', 'record', 'tcp'], warpMode: ['off', 'before', 'after'], theme: ['dark', 'light', 'system'], logLevel: ['error', 'warn', 'info', 'debug'],
+  mode: ['tun', 'proxy', 'dns'], appMode: ['all', 'only', 'except'], fragment: ['off', 'record', 'tcp'], warpMode: ['off', 'before', 'after'], theme: ['dark', 'light', 'system'], logLevel: ['error', 'warn', 'info', 'debug'],
 };
 const RULES = {
   'geosite-ir': 'https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/rule-set/geosite-ir.srs',
@@ -23,12 +24,13 @@ const RULES = {
   ads: 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs',
 };
 const RELEASES = 'https://github.com/imimz/raha/releases';
-const RULE_TYPES = ['domain_suffix', 'domain', 'domain_keyword', 'ip_cidr', 'port'];
 const NEEDS_RESTART = ['mode', 'appMode', 'apps', 'mtu', 'ipv6', 'dnsRemote', 'dnsRemoteCustom', 'dnsDirect', 'dnsDirectCustom', 'dnsMode', 'dnsModeCustom', 'bypassIran', 'blockAds', 'blockQuic',
-  'fragment', 'mux', 'rules', 'siteMode', 'warpMode', 'warpEndpoint', 'logLevel'];
-// What the page of sites changes; put to use without asking, a moment after the last tap.
-const AT_ONCE = ['rules', 'siteMode', 'bypassIran', 'blockAds'];
+  'fragment', 'mux', 'mixedPort', 'proxyToo', 'warpMode', 'warpEndpoint', 'logLevel'];
+// Put to use without asking, a moment after the last tap.
+const AT_ONCE = ['bypassIran', 'blockAds'];
 const SOON = 1200;
+/** Older versions had more settings, such as rules for sites; what cannot be seen any more must not go on working. */
+const known = (s = {}) => Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, s[k] ?? v]));
 const PKG = /^[A-Za-z]\w*(\.\w+)+$/;
 
 /**
@@ -49,7 +51,7 @@ class Logic {
     this.rules = got.rules || {};
     this.state = got.state;
     this.wish = !!got.connect;
-    this.data = { servers: [], subs: [], warp: null, readBy: '', ...d, settings: { ...DEFAULTS, ...d.settings } };
+    this.data = { servers: [], subs: [], warp: null, readBy: '', ...d, settings: known(d.settings) };
     library.revive(this.data, { all: this.data.readBy !== got.version });
     this.data.readBy = got.version;
     return this;
@@ -74,6 +76,8 @@ class Logic {
   set(patch) {
     const { settings } = this.data;
     const p = this.validate(patch);
+    // Programs that were told to use the proxy must not lose it when the user goes back to the VPN.
+    if (p.mode === 'proxy') p.proxyToo = true;
     const touched = Object.keys(p).filter((k) => JSON.stringify(p[k]) !== JSON.stringify(settings[k]));
     Object.assign(settings, p);
     if (this.active() && touched.some((k) => NEEDS_RESTART.includes(k) && !AT_ONCE.includes(k))) this.dirty = true;
@@ -87,9 +91,6 @@ class Logic {
     this.applying = setTimeout(() => { if (this.active()) this.connect().catch((e) => this.tell('failed', e.message)); }, SOON);
   }
 
-  /** The user's own sites are the only ones in the tunnel. Until one is chosen, all are. */
-  sitesOnly() { const s = this.data.settings; return s.siteMode === 'only' && s.mode !== 'dns' && s.rules.some((r) => r.enabled !== false && r.action === 'proxy'); }
-
   validate(patch) {
     const out = {};
     for (const [k, v] of Object.entries(patch)) {
@@ -100,9 +101,8 @@ class Logic {
       if (k === 'testUrl' && !library.isUrl(v)) throw new Error('نشانی تست باید با http یا https شروع شود');
       if (k === 'warpEndpoint' && v && !/^\[?[\w.:-]+\]?:\d+$/.test(v)) throw new Error('Endpoint باید به شکل 162.159.192.1:2408 باشد');
       if (k === 'apps' && !v.every((a) => typeof a?.name === 'string' && PKG.test(a.pkg))) throw new Error('فهرست برنامه‌ها نامعتبر است');
-      if (k === 'rules' && !v.every((r) => RULE_TYPES.includes(r.type) && ['proxy', 'direct', 'block'].includes(r.action))) throw new Error('قانون ناقص است');
-      out[k] = k === 'rules' ? v.map(cleanRule) : v;
-      if (k === 'rules' && out[k].some((r) => !String(r.value || '').trim())) throw new Error('نشانی سایت درست نیست؛ مثلاً instagram.com بنویس');
+      if (k === 'mixedPort' && !(Number.isInteger(v) && v >= 1024 && v <= 65535)) throw new Error('پورت باید بین ۱۰۲۴ و ۶۵۵۳۵ باشد');
+      out[k] = v;
     }
     return out;
   }
@@ -154,24 +154,26 @@ class Logic {
     const runtime = { ...RUNTIME(servers), directProbePort: '@p', ruleFiles };
     // Which apps go through the tunnel is Android's own business (below), so the core hears nothing of it.
     const built = buildConfig({ settings: { ...s, apps: [], appMode: 'all', tunStack: 'mixed', strictRoute: false, proxyApps: [] }, servers, warp: this.data.warp, runtime });
+    const proxyPort = s.mode === 'proxy' || (s.mode === 'tun' && s.proxyToo) ? s.mixedPort : 0;
+    if (proxyPort) built.config.inbounds.push({ type: 'mixed', tag: 'mixed-in', listen: '127.0.0.1', listen_port: proxyPort });
     const tun = built.config.inbounds.find((i) => i.type === 'tun');
-    delete tun.interface_name;
+    if (tun) delete tun.interface_name;
     // With DNS only, nothing but the questions themselves has to pass through the app.
     if (s.mode === 'dns') tun.route_address = tun.address.map((a) => a.replace(/1\/(\d+)$/, (_, n) => (n === '126' ? '2/128' : '2/32')));
-    if (s.mode !== 'dns' && s.appMode !== 'all' && s.apps.length) {
+    if (s.mode === 'tun' && s.appMode !== 'all' && s.apps.length) {
       const list = s.apps.map((a) => a.pkg);
       // Raha itself goes along with the chosen ones, so that it can refresh subscriptions through the tunnel.
       if (s.appMode === 'only') tun.include_package = [...list, this.info.pkg]; else tun.exclude_package = list;
     }
     return {
-      ...this.finish(built, servers), name: this.serverName(), mode: s.mode, testUrl: s.testUrl, probe: s.mode !== 'dns', boot: s.boot,
+      ...this.finish(built, servers), name: this.serverName(), mode: s.mode, proxyPort, testUrl: s.testUrl, probe: s.mode !== 'dns', boot: s.boot,
       noAnswer: s.selected === 'auto' ? 'هیچ‌کدام از سرورها جواب نمی‌دهند.' : 'سرور جواب نمی‌دهد؛ یکی دیگر را امتحان کن.',
     };
   }
 
   /** The parts that are different here: no control port, and questions to the core do not need one either. */
   finish({ config, xray }, servers) {
-    config.inbounds = config.inbounds.filter((i) => ['tun-in', 'xray-dial'].includes(i.tag));
+    config.inbounds = config.inbounds.filter((i) => ['tun-in', 'xray-dial', 'mixed-in'].includes(i.tag));
     delete config.experimental;
     config.route.find_process = false;
     config.route.auto_detect_interface = true;
@@ -307,9 +309,7 @@ class Logic {
     return this.locating;
   }
 
-  // --- site rules, WARP, backup, updates ---
-
-  more(rule) { return related(rule); }
+  // --- lists of sites, WARP, backup, updates ---
 
   async updateRules({ quiet = false } = {}) {
     for (const [tag, url] of Object.entries(RULES)) this.rules = await this.phone('rules', tag, url);
@@ -339,7 +339,7 @@ class Logic {
 
   backup() { return JSON.stringify({ raha: 1, android: true, proxySplit: true, settings: this.data.settings, servers: this.data.servers, subs: this.data.subs, warp: this.data.warp }, null, 1); }
 
-  /** Also takes the backup of Raha for Windows: its servers, subscriptions and rules; the programs there mean nothing here. */
+  /** Also takes the backup of Raha for Windows: its servers and subscriptions; the programs and sites there mean nothing here. */
   async restore(text) {
     let j;
     try { j = JSON.parse(text); } catch { j = null; }
@@ -348,7 +348,7 @@ class Logic {
       || !j.subs.every((s) => ok(s?.id, s?.name) && library.isUrl(s.url))) throw new Error('این فایل پشتیبان رها نیست');
     const from = { ...j.settings };
     if (!j.android) {
-      for (const k of ['apps', 'appMode', 'theme', 'mode', 'mtu', 'logLevel']) delete from[k];
+      for (const k of ['apps', 'appMode', 'theme', 'mode', 'mtu', 'logLevel', 'mixedPort']) delete from[k];
       // The proxy section of Windows has servers of its own; here there is one list, without doubles.
       const theirs = new Set(['proxy', ...j.subs.filter((s) => s.proxy).map((s) => s.id)]);
       const urls = new Set(j.subs.filter((s) => !s.proxy).map((s) => s.url));
@@ -358,7 +358,6 @@ class Logic {
         .map((s) => (s.groupId === 'proxy' ? { ...s, groupId: 'manual' } : s)).map(({ off, ...s }) => s);
       j.subs = j.subs.filter((s) => !s.proxy || keep.has(s.id)).map(({ proxy, ...s }) => s);
     }
-    if (Array.isArray(from.rules)) from.rules = from.rules.filter((r) => RULE_TYPES.includes(r?.type)).map(cleanRule).filter((r) => r.value);
     const settings = this.validate(from);
     if (this.active()) await this.disconnect();
     Object.assign(this.data, { settings: { ...DEFAULTS, ...settings }, servers: j.servers, subs: j.subs, warp: j.warp || null });
@@ -438,4 +437,4 @@ const newer = (a, b) => {
   return false;
 };
 
-module.exports = { Logic, DEFAULTS, RULES, RULE_TYPES, DNS_REMOTE, DNS_DIRECT, DNS_ALL, isXray, newer };
+module.exports = { Logic, DEFAULTS, RULES, DNS_REMOTE, DNS_DIRECT, DNS_ALL, isXray, newer };

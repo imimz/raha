@@ -58,6 +58,12 @@ public final class RahaService extends VpnService {
         if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
     }
 
+    /** The proxy alone is no VPN to Android and needs no permission. */
+    static boolean allowed(Context c) { return proxyOnly(c) || VpnService.prepare(c) == null; }
+    static boolean proxyOnly(Context c) {
+        try { return "proxy".equals(new JSONObject(Files.text(Files.run(c))).optString("mode")); } catch (JSONException nothingYet) { return false; }
+    }
+
     static void stop(Context c) {
         RahaService s = alive;
         if (s != null) s.halt("");
@@ -111,7 +117,7 @@ public final class RahaService extends VpnService {
     }
 
     /** Another VPN app took over, or the permission was withdrawn. */
-    @Override public void onRevoke() { halt(""); }
+    @Override public void onRevoke() { if (!State.mode.equals("proxy")) halt(""); }
 
     @Override public void onDestroy() {
         ticket++;
@@ -145,6 +151,7 @@ public final class RahaService extends VpnService {
                 teardown();
                 State.name = run.optString("name");
                 State.mode = run.optString("mode", "tun");
+                State.proxyPort = run.optInt("proxyPort");
                 Runner r = new Runner(this, run);
                 r.onDeath = () -> retry(mine, "هسته‌ی Xray بسته شد.");
                 runner = r;
@@ -165,7 +172,10 @@ public final class RahaService extends VpnService {
         });
     }
 
-    private static String message(Throwable e) { return e.getMessage() == null ? e.toString() : e.getMessage(); }
+    private static String message(Throwable e) {
+        String s = e.getMessage() == null ? e.toString() : e.getMessage();
+        return s.contains("address already in use") ? "پورت " + State.proxyPort + " را برنامه‌ی دیگری گرفته؛ در تنظیمات، بخش پروکسی، عددش را عوض کن." : s;
+    }
 
     private void retry(int mine, String why) {
         if (mine != ticket) return;
@@ -288,7 +298,8 @@ public final class RahaService extends VpnService {
             tun = fd;
             return fd.getFd();
         }
-        @Override public void protect(int fd) throws Exception { if (!RahaService.this.protect(fd)) throw new IOException("protect failed"); }
+        // Without a tunnel of its own there is nothing to keep out of, and Android would refuse.
+        @Override public void protect(int fd) throws Exception { if (!State.mode.equals("proxy") && !RahaService.this.protect(fd)) throw new IOException("protect failed"); }
         @Override public String networks() throws Exception { return Networks.get(RahaService.this).json(); }
         @Override public String lookup(String network, String name) throws Exception { return Networks.get(RahaService.this).lookup("ip4".equals(network), name); }
         @Override public void log(String line) { State.log(line); }

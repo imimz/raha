@@ -3,7 +3,6 @@ package app.raha.android;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.net.VpnService;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -16,7 +15,7 @@ public final class Boot extends BroadcastReceiver {
         try {
             JSONObject run = new JSONObject(Files.text(Files.run(c)));
             boolean want = boot ? run.optBoolean("boot") : c.getSharedPreferences("vpn", Context.MODE_PRIVATE).getBoolean("wanted", false);
-            if (want && VpnService.prepare(c) == null) RahaService.start(c);
+            if (want && RahaService.allowed(c)) RahaService.start(c);
         } catch (JSONException nothingToStart) { /* never set up */ }
     }
 }

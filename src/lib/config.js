@@ -260,9 +260,7 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
 
   // Which way does unmatched traffic go?
   const appMode = dnsOnly || pool || !s.apps.length ? 'all' : s.appMode;
-  // On the phone the tunnel can be for the user's own sites only (siteMode). Without any there would be nothing left to it.
-  const sitesOnly = !dnsOnly && !pool && s.siteMode === 'only' && s.rules.some((r) => r.enabled !== false && r.action === 'proxy' && userRule(r));
-  const final = dnsOnly || appMode === 'only' || sitesOnly ? 'direct' : exit;
+  const final = dnsOnly || appMode === 'only' ? 'direct' : exit;
   const appRule = appMode === 'all' ? null : { process_path_regex: s.apps.map(appRegex) };
 
   // --- rule files -----------------------------------------------------------
@@ -324,7 +322,6 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
     if (!m) continue;
     if (r.action === 'block') custom.push({ ...m, action: 'reject' });
     else {
-      if (sitesOnly && r.action === 'proxy') custom.push(...viaRemoteDns(m));
       custom.push(...(r.action === 'proxy' ? toExit(m) : [{ ...m, outbound: 'direct' }]));
       const { ip_cidr, ...names } = m;
       if (/^domain/.test(r.type)) customDns[r.action === 'proxy' ? 'proxy' : 'direct'].push(names);
@@ -336,11 +333,6 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
       dnsRules.push({ domain_suffix: ['msftconnecttest.com', 'msftncsi.com'], server: 'dns-direct' });
       dnsServers.push({ type: 'fakeip', tag: 'dns-fake', inet4_range: '198.18.0.0/15', inet6_range: 'fc00::/18' });
       dnsRules.push({ query_type: ['A', 'AAAA'], server: 'dns-fake' });
-    } else if (sitesOnly && customDns.proxy.length) {
-      // The chosen sites get made-up addresses, so that a connection to one is known even if it does not say its name.
-      // No HTTPS records for them: with those a browser may hide the name (ECH) and go to a real address.
-      dnsServers.push({ type: 'fakeip', tag: 'dns-fake', inet4_range: '198.18.0.0/15', inet6_range: 'fc00::/18' });
-      for (const m of customDns.proxy) dnsRules.push({ ...m, query_type: ['A', 'AAAA'], server: 'dns-fake' }, { ...m, query_type: ['HTTPS'], action: 'predefined', rcode: 'NOERROR' });
     }
     for (const m of customDns.direct) dnsRules.push({ ...m, server: 'dns-direct' });
     for (const m of customDns.proxy) dnsRules.push({ ...m, server: 'dns-remote' });

@@ -18,6 +18,7 @@ final class State {
     static volatile String warning = "";
     static volatile String name = "";
     static volatile String mode = "tun";
+    static volatile int proxyPort; // 0 = none
     static volatile long since;
     static volatile int delay = -1;
 

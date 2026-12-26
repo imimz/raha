@@ -34,7 +34,7 @@ final class Installer {
         stop = false;
         File f = new File(c.getCacheDir(), "update.apk");
         MessageDigest hash = MessageDigest.getInstance("SHA-256");
-        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection h = Bridge.open(new URL(url));
         try {
             h.setConnectTimeout(20000);
             h.setReadTimeout(30000);

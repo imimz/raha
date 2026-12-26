@@ -182,7 +182,8 @@ public final class MainActivity extends Activity implements State.Listener {
 
     private void askVpn() {
         int id = waiting;
-        Intent ask = VpnService.prepare(this);
+        // Asking would also end another VPN app, which the proxy alone can live beside.
+        Intent ask = RahaService.proxyOnly(this) ? null : VpnService.prepare(this);
         if (ask == null) { waiting = -1; RahaService.start(this); reply(id, null, true); return; }
         try { startActivityForResult(ask, VPN); } catch (Exception e) { waiting = -1; reply(id, "این گوشی اجازه‌ی VPN نمی‌دهد", null); }
     }

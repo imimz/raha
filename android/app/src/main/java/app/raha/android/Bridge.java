@@ -24,6 +24,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
@@ -107,10 +109,16 @@ final class Bridge {
         return out;
     }
 
+    /** The app's own requests go through the server as well; with the proxy alone they have to be sent there. */
+    static HttpURLConnection open(URL u) throws IOException {
+        boolean proxy = State.status.equals("on") && State.mode.equals("proxy") && State.delay > 0;
+        return (HttpURLConnection) (proxy ? u.openConnection(new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", State.proxyPort))) : u.openConnection());
+    }
+
     private static HttpURLConnection connect(JSONObject o) throws Exception {
         URL u = new URL(o.getString("url"));
         if (!u.getProtocol().equals("https") && !u.getProtocol().equals("http")) throw new IOException("نشانی نامعتبر است");
-        HttpURLConnection h = (HttpURLConnection) u.openConnection();
+        HttpURLConnection h = open(u);
         h.setConnectTimeout(12000);
         h.setReadTimeout(20000);
         h.setUseCaches(false);

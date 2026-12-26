@@ -100,12 +100,10 @@ test('apps are chosen by Android, and only when there are any', async () => {
   assert.throws(() => logic.set({ apps: [{ name: 'x', pkg: 'a b' }] }));
 });
 
-test('DNS only, WARP, rules and every setting give configurations the core accepts', async () => {
+test('DNS only, WARP and every setting give configurations the core accepts', async () => {
   const { logic, run } = await make();
   await logic.add(LINKS);
   logic.data.warp = { privateKey: KEY, peerKey: KEY, addresses: ['172.16.0.2/32'], reserved: [1, 2, 3], endpoint: '162.159.192.1:2408' };
-  logic.set({ rules: [{ id: '1', type: 'domain_suffix', value: 'https://www.instagram.com/x', action: 'proxy' }, { id: '2', type: 'ip_cidr', value: '1.2.3.0/24', action: 'direct' }, { id: '3', type: 'domain_keyword', value: 'ads', action: 'block' }] });
-  assert.equal(logic.data.settings.rules[0].value, 'instagram.com');
   for (const p of [{ mode: 'dns' }, { mode: 'dns', dnsMode: 'custom', dnsModeCustom: 'tls://1.1.1.1' }, { mode: 'tun', warpMode: 'before' }, { warpMode: 'after' }, { warpMode: 'off', selected: 'warp' },
     { selected: 'auto', mux: true, fragment: 'record', ipv6: true, blockQuic: true, dnsDirect: 'shecan', dnsRemote: 'google' }]) {
     logic.set(p);
@@ -150,7 +148,7 @@ test('delays come back to the right servers, and refused ones are marked', async
 
 test('the backup of Raha for Windows can be read', async () => {
   const windows = {
-    raha: 1, proxySplit: true, settings: { mode: 'proxy', appMode: 'only', apps: [{ name: 'x', path: 'C:\\x.exe' }], selected: 'v', bypassIran: false, mixedPort: 2080,
+    raha: 1, proxySplit: true, settings: { mode: 'proxy', appMode: 'only', apps: [{ name: 'x', path: 'C:\\x.exe' }], selected: 'v', bypassIran: false, mixedPort: 808,
       rules: [{ id: 'r', type: 'domain_suffix', value: 'x.com', action: 'proxy' }, { id: 'p', type: 'process_name', value: 'a.exe', action: 'proxy' }] },
     subs: [{ id: 's1', url: 'https://a.b/1', name: 'one' }, { id: 'p1', url: 'https://a.b/1', name: 'one', proxy: true }, { id: 'p2', url: 'https://a.b/2', name: 'two', proxy: true }],
     servers: LINKS.split('\n').flatMap((raw, i) => [[{ id: 'v', groupId: 'manual' }, { id: 'w', groupId: 'proxy' }], [{ id: 'x', groupId: 's1' }, { id: 'y', groupId: 'p1' }], [{ id: 'z', groupId: 'proxy', off: true }], [{ id: 'q', groupId: 'p2' }]][i].map((o) => ({ ...o, raw, name: `n${i}` }))),
@@ -159,8 +157,8 @@ test('the backup of Raha for Windows can be read', async () => {
   await logic.restore(JSON.stringify(windows));
   assert.deepEqual(logic.data.servers.map((s) => [s.id, s.groupId]), [['v', 'manual'], ['x', 's1'], ['z', 'manual'], ['q', 'p2']]);
   assert.deepEqual(logic.data.subs.map((s) => [s.id, s.proxy]), [['s1', undefined], ['p2', undefined]]);
-  assert.deepEqual([logic.data.settings.mode, logic.data.settings.apps.length, logic.data.settings.bypassIran, logic.data.settings.rules.length, logic.data.settings.selected], ['tun', 0, false, 1, 'v']);
-  assert.equal(logic.data.settings.mixedPort, undefined);
+  assert.deepEqual([logic.data.settings.mode, logic.data.settings.apps.length, logic.data.settings.bypassIran, logic.data.settings.rules, logic.data.settings.selected], ['tun', 0, false, undefined, 'v']);
+  assert.equal(logic.data.settings.mixedPort, 2080);
   assert.ok(await run());
   const own = logic.backup();
   await logic.restore(own);
@@ -180,39 +178,51 @@ test('a new version is offered only when it is newer and has a file for Android'
   assert.deepEqual(calls.find(([c]) => c === 'install').slice(1), ['https://github.com/imimz/raha/releases/download/v1.0.10/Raha-Android-1.0.10.apk', 0, sum]);
 });
 
-test('only the chosen sites: everything else goes direct, and no setting makes the core refuse it', async () => {
+test('the proxy alone: no tunnel, one open port on this phone, every way to a server', async () => {
   const { logic, run } = await make();
   await logic.add(LINKS);
-  const cfg = async () => { const r = await run(); assert.equal(accepted('sing-box.exe', r.config), ''); return JSON.parse(r.config); };
-  logic.set({ siteMode: 'only', selected: logic.data.servers[0].id });
-  assert.equal((await cfg()).route.final, 'proxy', 'nothing chosen yet');
-  assert.equal(logic.sitesOnly(), false);
-  logic.set({ rules: [{ id: '1', type: 'domain_suffix', value: 'telegram.org', action: 'proxy' }, { id: '2', type: 'domain_suffix', value: 'example.com', action: 'block' }] });
-  assert.equal(logic.sitesOnly(), true);
-  const c = await cfg();
-  assert.equal(c.route.final, 'direct');
-  const rule = c.route.rules.find((r) => r.outbound === 'proxy' && r.domain_suffix);
-  assert.ok(rule.domain_suffix.includes('t.me') && rule.ip_cidr.includes('149.154.160.0/20'));
-  assert.ok(c.dns.rules.some((r) => r.server === 'dns-fake' && r.domain_suffix.includes('telegram.org')));
-  assert.equal(c.dns.final, 'dns-direct');
+  const get = async () => { const r = await run(); assert.equal(accepted('sing-box.exe', r.config), ''); return { r, c: JSON.parse(r.config) }; };
+  const open = ({ inbounds }) => inbounds.filter((i) => !i.users && i.type !== 'tun');
+  logic.set({ selected: logic.data.servers[0].id });
+  assert.deepEqual([open((await get()).c), (await get()).r.proxyPort], [[], 0], 'no open port before it was asked for');
+  logic.set({ mode: 'proxy', appMode: 'only', apps: [{ name: 'Clash', pkg: 'com.supercell.clashofclans' }] });
+  const { r, c } = await get();
+  assert.deepEqual(open(c), [{ type: 'mixed', tag: 'mixed-in', listen: '127.0.0.1', listen_port: 2080 }]);
+  assert.ok(!c.inbounds.some((i) => i.type === 'tun'));
+  assert.deepEqual([r.mode, r.proxyPort, r.probe, c.route.final], ['proxy', 2080, true, 'proxy']);
   logic.data.warp = { privateKey: KEY, peerKey: KEY, addresses: ['172.16.0.2/32'], reserved: [1, 2, 3], endpoint: '162.159.192.1:2408' };
-  logic.set({ rules: [...logic.data.settings.rules, { id: '3', type: 'ip_cidr', value: '1.2.3.0/24', action: 'proxy' }, { id: '4', type: 'port', value: '5222', action: 'proxy' }, { id: '5', type: 'domain_keyword', value: 'tube', action: 'proxy' }] });
-  for (const p of [{ selected: 'warp' }, { warpMode: 'after', selected: logic.data.servers[0].id }, { warpMode: 'before' }, { warpMode: 'off', selected: 'auto', ipv6: true, blockQuic: true }]) { logic.set(p); assert.equal((await cfg()).route.final, 'direct', JSON.stringify(p)); }
-  logic.set({ mode: 'dns' });
-  assert.equal(logic.sitesOnly(), false);
-  await cfg();
+  for (const p of [{ selected: 'auto' }, { selected: 'warp' }, { selected: 'auto', warpMode: 'after' }, { warpMode: 'before', blockAds: true, blockQuic: true }]) { logic.set(p); assert.equal(open((await get()).c).length, 1, JSON.stringify(p)); }
+  // Telegram, once told to use the port, finds it with the VPN as well, unless the user says otherwise.
+  logic.set({ mode: 'tun', warpMode: 'off', mixedPort: 3000 });
+  const vpn = await get();
+  assert.deepEqual([open(vpn.c)[0].listen_port, vpn.r.proxyPort, vpn.c.inbounds.some((i) => i.type === 'tun')], [3000, 3000, true]);
+  logic.set({ proxyToo: false });
+  assert.equal(open((await get()).c).length, 0);
+  logic.set({ proxyToo: true, mode: 'dns' });
+  assert.equal(open((await get()).c).length, 0);
+  for (const mixedPort of [80, 70000, 2080.5]) assert.throws(() => logic.set({ mixedPort }), /پورت/);
 });
 
-test('changes to the sites are applied by themselves, others wait for the user', async () => {
+test('rules for sites made in an older version are gone, with the page that showed them', async () => {
+  const { logic, run } = await make({ settings: { siteMode: 'only', rules: [{ id: '1', type: 'domain_suffix', value: 'x.com', action: 'proxy' }], mtu: 1300 } });
+  await logic.add(LINKS);
+  logic.set({ selected: logic.data.servers[0].id });
+  const c = JSON.parse((await run()).config);
+  assert.equal(c.route.final, 'proxy');
+  assert.ok(!JSON.stringify(c).includes('x.com'));
+  assert.deepEqual([logic.data.settings.rules, logic.data.settings.siteMode, logic.data.settings.mtu], [undefined, undefined, 1300]);
+});
+
+test('the lists of sites are put to use by themselves, other changes wait for the user', async () => {
   const { logic, calls } = await make();
   await logic.add(LINKS);
   const connects = () => calls.filter(([c]) => c === 'connect').length;
   const later = () => new Promise((r) => setTimeout(r, 1500));
-  logic.set({ siteMode: 'only' }); await later();
+  logic.set({ blockAds: true }); await later();
   assert.equal(connects(), 0, 'not while it is off');
   logic.heard('state', { status: 'on', delay: 5 });
-  logic.set({ blockAds: true });
-  logic.set({ rules: [{ id: '1', type: 'domain_suffix', value: 'x.com', action: 'proxy' }] });
+  logic.set({ blockAds: false });
+  logic.set({ bypassIran: false });
   assert.equal(logic.dirty, false);
   await later();
   assert.equal(connects(), 1, 'several taps, one new start');
