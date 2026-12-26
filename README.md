@@ -5,8 +5,8 @@
 کلاینت V2Ray، WireGuard و WARP برای ویندوز ۱۰ و ۱۱ و اندروید ۷ به بالا، بر پایه‌ی هسته‌های sing-box 1.14 و Xray 26.12. رایگان و متن‌باز.
 
 <p align="center">
-<a href="https://github.com/imimz/raha/releases/download/v1.14.0/Raha-Setup-1.14.0.exe"><img height="36" alt="دانلود برای ویندوز" src="https://img.shields.io/badge/Windows-Download-10796d?style=for-the-badge&amp;labelColor=0b1413&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8%2BPC9zdmc%2B"></a>
-<a href="https://github.com/imimz/raha/releases/download/v1.14.0/Raha-Android-1.14.0.apk"><img height="36" alt="دانلود برای اندروید" src="https://img.shields.io/badge/Android-Download-10796d?style=for-the-badge&amp;labelColor=0b1413&amp;logo=android&amp;logoColor=white"></a>
+<a href="https://github.com/imimz/raha/releases/download/v1.14.0/Raha-Setup-1.14.0.exe"><img height="36" alt="دانلود برای ویندوز" src="https://img.shields.io/badge/Windows-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8%2BPC9zdmc%2B"></a>
+<a href="https://github.com/imimz/raha/releases/download/v1.14.0/Raha-Android-1.14.0.apk"><img height="36" alt="دانلود برای اندروید" src="https://img.shields.io/badge/Android-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=android&amp;logoColor=white"></a>
 </p>
 
 <p align="center">
