@@ -5,6 +5,7 @@
 // or, for what only Xray can speak, an entry made by xray.js (engine: 'xray').
 
 const { needsXray, buildXray, Unsupported } = require('./xray');
+const { tr } = require('./lang');
 
 const SCHEMES = /^(vmess|vless|trojan|ss|hysteria2|hy2|hysteria|tuic|wireguard|wg|anytls|socks5?|naive\+https):\/\//i;
 
@@ -20,7 +21,7 @@ function safeDecode(s) {
 
 function port(v) {
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error('پورت نامعتبر است');
+  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(tr('پورت نامعتبر است'));
   return n;
 }
 
@@ -31,7 +32,7 @@ const list = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boole
 // class mangles userinfo and rejects port ranges such as 443,20000-30000.
 function splitLink(link) {
   const m = /^([a-z0-9+]+):\/\/([^#]*)(?:#(.*))?$/is.exec(link.trim());
-  if (!m) throw new Error('لینک قابل خواندن نیست');
+  if (!m) throw new Error(tr('لینک قابل خواندن نیست'));
   let body = m[2];
   const q = body.indexOf('?');
   const params = {};
@@ -68,7 +69,7 @@ function buildTls({ security, sni, host, fp, alpn, pbk, sid, insecure, server },
   const a = list(alpn);
   if (a.length) tls.alpn = a;
   if (security === 'reality') {
-    if (!pbk) throw new Error('کلید عمومی Reality در لینک نیست');
+    if (!pbk) throw new Error(tr('کلید عمومی Reality در لینک نیست'));
     tls.reality = { enabled: true, public_key: pbk, short_id: sid || '' };
     tls.utls = { enabled: true, fingerprint: fp || 'chrome' };
   } else if (fp && fp !== 'none' && !quic) {
@@ -112,7 +113,7 @@ function buildTransport(net, p) {
     case 'quic':
       return { type: 'quic' };
     default:
-      throw new Unsupported(`ترابرد ${kind} پشتیبانی نمی‌شود`);
+      throw new Unsupported(tr`ترابرد ${kind} پشتیبانی نمی‌شود`);
   }
 }
 
@@ -163,7 +164,7 @@ function parseVlessLike(link, type) {
   return {
     name: u.name, type, server: u.host, port: u.portText,
     outbound: () => {
-      if (!cred) throw new Error('شناسه‌ی کاربری در لینک نیست');
+      if (!cred) throw new Error(tr('شناسه‌ی کاربری در لینک نیست'));
       if (needsXray(p.type, type === 'vless' ? p.encryption : '', p.fm, security === 'tls' && (p.pcs || p.vcn || p.ech))) {
         return buildXray(type, { server: u.host, port: port(u.portText || 443), cred, params: { ...p, security, scy: p.encryption } });
       }
@@ -188,7 +189,7 @@ function parseSS(link) {
     // Legacy form: ss://base64(method:password@host:port)
     const dec = b64decode(u.body.replace(/\/$/, ''));
     const m = dec && /^(.*)@(\[[^\]]+\]|[^:@]+):(\d+)$/s.exec(dec);
-    if (!m) throw new Error('لینک Shadowsocks قابل خواندن نیست');
+    if (!m) throw new Error(tr('لینک Shadowsocks قابل خواندن نیست'));
     [, user, host, portText] = m;
     host = host.replace(/^\[|\]$/g, '');
   } else {
@@ -199,7 +200,7 @@ function parseSS(link) {
   return {
     name: u.name, type: 'shadowsocks', server: host, port: portText,
     outbound: () => {
-      if (i < 1) throw new Error('روش رمزنگاری Shadowsocks در لینک نیست');
+      if (i < 1) throw new Error(tr('روش رمزنگاری Shadowsocks در لینک نیست'));
       const out = {
         type: 'shadowsocks', server: host, server_port: port(portText),
         method: user.slice(0, i).toLowerCase(), password: user.slice(i + 1),
@@ -209,7 +210,7 @@ function parseSS(link) {
         const [name, ...opts] = u.params.plugin.split(';');
         const plugin = name === 'simple-obfs' ? 'obfs-local' : name;
         if (!['obfs-local', 'v2ray-plugin'].includes(plugin)) {
-          throw new Unsupported(`افزونه‌ی ${name} پشتیبانی نمی‌شود`);
+          throw new Unsupported(tr`افزونه‌ی ${name} پشتیبانی نمی‌شود`);
         }
         out.plugin = plugin;
         out.plugin_opts = opts.join(';');
@@ -238,7 +239,7 @@ function parseHy2(link) {
       const auth = safeDecode(u.user) || p.auth;
       if (auth) out.password = auth;
       if (p.obfs && p.obfs !== 'none') {
-        if (p.obfs !== 'salamander') throw new Unsupported(`مبهم‌سازی ${p.obfs} پشتیبانی نمی‌شود`);
+        if (p.obfs !== 'salamander') throw new Unsupported(tr`مبهم‌سازی ${p.obfs} پشتیبانی نمی‌شود`);
         out.obfs = { type: 'salamander', password: p['obfs-password'] || '' };
       }
       out.tls = buildTls({ sni: p.sni || p.peer, alpn: p.alpn || 'h3', insecure: p.insecure ?? p.allowInsecure, server: u.host }, true);
@@ -253,7 +254,7 @@ function parseHy1(link) {
   return {
     name: u.name, type: 'hysteria', server: u.host, port: u.portText,
     outbound: () => {
-      if (p.protocol && p.protocol !== 'udp') throw new Unsupported(`پروتکل ${p.protocol} در Hysteria پشتیبانی نمی‌شود`);
+      if (p.protocol && p.protocol !== 'udp') throw new Unsupported(tr`پروتکل ${p.protocol} در Hysteria پشتیبانی نمی‌شود`);
       return tidy({
         type: 'hysteria', server: u.host, server_port: port(u.portText),
         up_mbps: parseInt(p.upmbps, 10) || 20, down_mbps: parseInt(p.downmbps, 10) || 100,
@@ -340,9 +341,9 @@ function parseReserved(v) {
 }
 
 function wgEndpoint({ privateKey, addresses, peers, mtu }) {
-  if (!privateKey) throw new Error('کلید خصوصی WireGuard وجود ندارد');
-  if (!addresses.length) throw new Error('نشانی WireGuard وجود ندارد');
-  if (!peers.length) throw new Error('بخش Peer در کانفیگ WireGuard نیست');
+  if (!privateKey) throw new Error(tr('کلید خصوصی WireGuard وجود ندارد'));
+  if (!addresses.length) throw new Error(tr('نشانی WireGuard وجود ندارد'));
+  if (!peers.length) throw new Error(tr('بخش Peer در کانفیگ WireGuard نیست'));
   return {
     type: 'wireguard', mtu: Number(mtu) || 1280, address: addresses.map(cidr), private_key: privateKey,
     peers: peers.map((x) => tidy({
@@ -395,7 +396,7 @@ function parseWgConf(text, fallbackName = 'WireGuard') {
   }
   const mapped = peers.map((x) => {
     const m = /^\[?([^\]]+?)\]?:(\d+)$/.exec(x.endpoint || '');
-    if (!m) throw new Error('Endpoint در کانفیگ WireGuard نیست');
+    if (!m) throw new Error(tr('Endpoint در کانفیگ WireGuard نیست'));
     return {
       host: m[1], port: m[2], publicKey: x.publickey, psk: x.presharedkey,
       allowed: list(x.allowedips), keepalive: x.persistentkeepalive, reserved: parseReserved(x.reserved),
@@ -406,7 +407,7 @@ function parseWgConf(text, fallbackName = 'WireGuard') {
   return {
     name: name || fallbackName, type: 'wireguard', server: mapped[0]?.host, port: mapped[0]?.port,
     outbound: () => {
-      if (amnezia) throw new Unsupported('کانفیگ AmneziaWG پشتیبانی نمی‌شود');
+      if (amnezia) throw new Unsupported(tr('کانفیگ AmneziaWG پشتیبانی نمی‌شود'));
       return wgEndpoint({ privateKey: iface.privatekey, addresses: list(iface.address), mtu: iface.mtu, peers: mapped });
     },
   };
@@ -416,7 +417,7 @@ function finish(parsed, raw) {
   const s = { type: parsed.type, raw, server: String(parsed.server || ''), port: String(parsed.port || '') };
   try {
     s.outbound = parsed.outbound();
-    if (!s.server) throw new Error('نشانی سرور در لینک نیست');
+    if (!s.server) throw new Error(tr('نشانی سرور در لینک نیست'));
   } catch (e) {
     if (!(e instanceof Unsupported)) throw e;
     delete s.outbound;
@@ -435,7 +436,7 @@ function parseLink(link) {
     wireguard: parseWgLink, wg: parseWgLink, anytls: parseAnytls, socks: parseSocks, socks5: parseSocks,
     'naive+https': parseNaive,
   };
-  if (!parsers[scheme]) throw new Error('این نوع لینک شناخته نشد');
+  if (!parsers[scheme]) throw new Error(tr('این نوع لینک شناخته نشد'));
   return finish(parsers[scheme](l), l);
 }
 
@@ -481,7 +482,7 @@ function parseText(input, fallbackName) {
     try { return { servers: parseSingboxJson(JSON.parse(text)), errors }; } catch { /* fall through to line parsing */ }
   }
   if (/^\s*proxies\s*:/m.test(text)) {
-    throw new Error('این ساب به قالب Clash است؛ از پنل لینک ساب معمولی (V2Ray یا sing-box) را بردارید');
+    throw new Error(tr('این ساب به قالب Clash است؛ از پنل لینک ساب معمولی (V2Ray یا sing-box) را بردارید'));
   }
   for (const line of text.split(/\r?\n/)) {
     const l = line.trim();

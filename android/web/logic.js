@@ -6,6 +6,7 @@ const { isXray } = require('../../src/lib/xray');
 const library = require('../../src/lib/library');
 const place = require('../../src/lib/place');
 const warp = require('../../src/lib/warp');
+const { tr, getLang } = require('../../src/lib/lang');
 
 const DEFAULTS = {
   ...Object.fromEntries(['appMode', 'selected', 'mtu', 'ipv6', 'dnsRemote', 'dnsRemoteCustom', 'dnsDirect', 'dnsDirectCustom', 'dnsMode', 'dnsModeCustom', 'bypassIran', 'blockAds', 'blockQuic',
@@ -53,8 +54,11 @@ class Logic {
     this.wish = !!got.connect;
     this.cores = got.cores || this.cores;
     this.data = { servers: [], subs: [], warp: null, readBy: '', ...d, settings: known(d.settings) };
-    library.revive(this.data, { all: this.data.readBy !== got.version });
-    this.data.readBy = got.version;
+    // What a server cannot do is kept in words, and so is what the notification says; both are said again in a new language.
+    const other = this.data.language !== getLang();
+    library.revive(this.data, { all: other || this.data.readBy !== got.version });
+    Object.assign(this.data, { readBy: got.version, language: getLang() });
+    if (other && this.data.servers.length) this.changed();
     // Found earlier and not installed yet: said again each time the app is opened.
     if (this.data.found && newer(this.data.found.version, got.version)) this.update = this.data.found; else delete this.data.found;
     return this;
@@ -98,13 +102,13 @@ class Logic {
     const out = {};
     for (const [k, v] of Object.entries(patch)) {
       if (!(k in DEFAULTS)) continue;
-      if (typeof v !== typeof DEFAULTS[k] || Array.isArray(v) !== Array.isArray(DEFAULTS[k]) || (ENUMS[k] && !ENUMS[k].includes(v))) throw new Error('مقدار تنظیم نامعتبر است');
-      if (k === 'mtu' && !(Number.isInteger(v) && v >= 1280 && v <= 9000)) throw new Error('MTU باید بین ۱۲۸۰ و ۹۰۰۰ باشد');
+      if (typeof v !== typeof DEFAULTS[k] || Array.isArray(v) !== Array.isArray(DEFAULTS[k]) || (ENUMS[k] && !ENUMS[k].includes(v))) throw new Error(tr('مقدار تنظیم نامعتبر است'));
+      if (k === 'mtu' && !(Number.isInteger(v) && v >= 1280 && v <= 9000)) throw new Error(tr('MTU باید بین ۱۲۸۰ و ۹۰۰۰ باشد'));
       if (/^dns\w+Custom$/.test(k) && v.trim()) parseDns(v.trim(), 'x');
-      if (k === 'testUrl' && !library.isUrl(v)) throw new Error('نشانی تست باید با http یا https شروع شود');
-      if (k === 'warpEndpoint' && v && !/^\[?[\w.:-]+\]?:\d+$/.test(v)) throw new Error('Endpoint باید به شکل 162.159.192.1:2408 باشد');
-      if (k === 'apps' && !v.every((a) => typeof a?.name === 'string' && PKG.test(a.pkg))) throw new Error('فهرست برنامه‌ها نامعتبر است');
-      if (k === 'mixedPort' && !(Number.isInteger(v) && v >= 1024 && v <= 65535)) throw new Error('پورت باید بین ۱۰۲۴ و ۶۵۵۳۵ باشد');
+      if (k === 'testUrl' && !library.isUrl(v)) throw new Error(tr('نشانی تست باید با http یا https شروع شود'));
+      if (k === 'warpEndpoint' && v && !/^\[?[\w.:-]+\]?:\d+$/.test(v)) throw new Error(tr('Endpoint باید به شکل 162.159.192.1:2408 باشد'));
+      if (k === 'apps' && !v.every((a) => typeof a?.name === 'string' && PKG.test(a.pkg))) throw new Error(tr('فهرست برنامه‌ها نامعتبر است'));
+      if (k === 'mixedPort' && !(Number.isInteger(v) && v >= 1024 && v <= 65535)) throw new Error(tr('پورت باید بین ۱۰۲۴ و ۶۵۵۳۵ باشد'));
       out[k] = v;
     }
     return out;
@@ -120,12 +124,12 @@ class Logic {
     if (s.mode === 'dns' || s.selected === 'warp') return [];
     if (s.selected !== 'auto') {
       const one = servers.find((x) => x.id === s.selected);
-      if (!one) throw new Error('اول یک سرور انتخاب کن');
-      if (!one.outbound) throw new Error(one.unsupported || 'این سرور پشتیبانی نمی‌شود');
+      if (!one) throw new Error(tr('اول یک سرور انتخاب کن'));
+      if (!one.outbound) throw new Error(one.unsupported || tr('این سرور پشتیبانی نمی‌شود'));
       return [one];
     }
     const good = await this.good(servers.filter((x) => x.outbound));
-    if (!good.length) throw new Error('هیچ سرور قابل استفاده‌ای در فهرست نیست');
+    if (!good.length) throw new Error(tr('هیچ سرور قابل استفاده‌ای در فهرست نیست'));
     return good;
   }
 
@@ -146,8 +150,8 @@ class Logic {
 
   serverName() {
     const { settings: s, servers } = this.data;
-    if (s.mode === 'dns') return `فقط DNS (${s.dnsMode === 'custom' ? s.dnsModeCustom : DNS_ALL[s.dnsMode]?.label})`;
-    return s.selected === 'auto' ? 'خودکار، سریع‌ترین سرور' : s.selected === 'warp' ? 'Cloudflare WARP' : servers.find((x) => x.id === s.selected)?.name || '';
+    if (s.mode === 'dns') return tr`فقط DNS (${s.dnsMode === 'custom' ? s.dnsModeCustom : tr(DNS_ALL[s.dnsMode]?.label || '')})`;
+    return s.selected === 'auto' ? tr('خودکار، سریع‌ترین سرور') : s.selected === 'warp' ? 'Cloudflare WARP' : servers.find((x) => x.id === s.selected)?.name || '';
   }
 
   async prepare() {
@@ -170,7 +174,7 @@ class Logic {
     }
     return {
       ...this.finish(built, servers), name: this.serverName(), mode: s.mode, proxyPort, testUrl: s.testUrl, probe: s.mode !== 'dns', boot: s.boot,
-      noAnswer: s.selected === 'auto' ? 'هیچ‌کدام از سرورها جواب نمی‌دهند.' : 'سرور جواب نمی‌دهد؛ یکی دیگر را امتحان کن.',
+      noAnswer: s.selected === 'auto' ? tr('هیچ‌کدام از سرورها جواب نمی‌دهند.') : tr('سرور جواب نمی‌دهد؛ یکی دیگر را امتحان کن.'),
     };
   }
 
@@ -199,7 +203,7 @@ class Logic {
 
   async select(id) {
     const { data } = this;
-    if (!['auto', 'warp'].includes(id) && !data.servers.some((s) => s.id === id && s.outbound)) throw new Error('این سرور قابل استفاده نیست');
+    if (!['auto', 'warp'].includes(id) && !data.servers.some((s) => s.id === id && s.outbound)) throw new Error(tr('این سرور قابل استفاده نیست'));
     data.settings.selected = id;
     this.changed();
     if (this.active() && data.settings.mode !== 'dns') await this.connect();
@@ -215,9 +219,9 @@ class Logic {
   async refreshSub(sub, { fresh = false } = {}) {
     try {
       let res;
-      try { res = await this.fetch(sub.url, { headers: { 'User-Agent': `Raha/${this.info.version}` } }); } catch { throw new Error('سرور ساب در دسترس نیست'); }
-      if (!res.ok) throw new Error(`سرور ساب خطای ${res.status} داد`);
-      if (!fresh && !this.data.subs.includes(sub)) throw new Error('این ساب حذف شده است');
+      try { res = await this.fetch(sub.url, { headers: { 'User-Agent': `Raha/${this.info.version}` } }); } catch { throw new Error(tr('سرور ساب در دسترس نیست')); }
+      if (!res.ok) throw new Error(tr`سرور ساب خطای ${res.status} داد`);
+      if (!fresh && !this.data.subs.includes(sub)) throw new Error(tr('این ساب حذف شده است'));
       const before = this.data.settings.selected;
       const r = library.applySub(this.data, sub, res.text, res.headers);
       if (this.active() && before !== this.data.settings.selected) this.dirty = true;
@@ -248,7 +252,7 @@ class Logic {
       out.added += r.added; out.duplicate += r.duplicate; out.errors.push(...r.errors.map((e) => e.error || String(e)));
     }
     this.changed();
-    if (!out.added && !out.duplicate) throw new Error(out.errors[0] || 'لینک یا کانفیگی در این متن پیدا نشد');
+    if (!out.added && !out.duplicate) throw new Error(out.errors[0] || tr('لینک یا کانفیگی در این متن پیدا نشد'));
     return out;
   }
 
@@ -326,7 +330,7 @@ class Logic {
     this.changed();
   }
   async warpLicense(key) {
-    if (!/^\w{8}-\w{8}-\w{8}$/.test(key.trim())) throw new Error('کلید باید به شکل xxxxxxxx-xxxxxxxx-xxxxxxxx باشد');
+    if (!/^\w{8}-\w{8}-\w{8}$/.test(key.trim())) throw new Error(tr('کلید باید به شکل xxxxxxxx-xxxxxxxx-xxxxxxxx باشد'));
     this.data.warp = await warp.applyLicense((u, o) => this.fetch(u, o), this.data.warp, key.trim());
     this.changed();
   }
@@ -336,7 +340,7 @@ class Logic {
     this.set({ warpMode: 'off' });
   }
   async warpScan(onProgress) {
-    if (this.active()) throw new Error('برای جست‌وجوی Endpoint، اول VPN را قطع کن');
+    if (this.active()) throw new Error(tr('برای جست‌وجوی Endpoint، اول VPN را قطع کن'));
     return warp.scan(this.data.warp, { onProgress, ping: async (t) => { const ms = await this.phone('wgPing', JSON.stringify({ ...t, port: Number(t.port) })); return ms < 0 ? null : ms; } });
   }
 
@@ -348,7 +352,7 @@ class Logic {
     try { j = JSON.parse(text); } catch { j = null; }
     const ok = (...v) => v.every((x) => typeof x === 'string' && x);
     if (j?.raha !== 1 || !Array.isArray(j.servers) || !Array.isArray(j.subs) || !j.servers.every((s) => ok(s?.id, s?.raw, s?.name, s?.groupId))
-      || !j.subs.every((s) => ok(s?.id, s?.name) && library.isUrl(s.url))) throw new Error('این فایل پشتیبان رها نیست');
+      || !j.subs.every((s) => ok(s?.id, s?.name) && library.isUrl(s.url))) throw new Error(tr('این فایل پشتیبان رها نیست'));
     const from = { ...j.settings };
     if (!j.android) {
       for (const k of ['apps', 'appMode', 'theme', 'mode', 'mtu', 'logLevel', 'mixedPort']) delete from[k];
@@ -375,7 +379,7 @@ class Logic {
   async checkUpdate() {
     if (this.update.state === 'downloading') return;
     const res = await this.fetch(`${RELEASES}/latest/download/SHA256SUMS.txt`);
-    if (!res.ok) throw new Error('صفحه‌ی نسخه‌ها در دسترس نیست');
+    if (!res.ok) throw new Error(tr('صفحه‌ی نسخه‌ها در دسترس نیست'));
     this.data.updateAsked = Date.now();
     const m = /^([0-9a-f]{64}) +\*?(Raha-Android-(\d+\.\d+\.\d+)\.apk)$/im.exec(res.text);
     this.update = m && newer(m[3], this.info.version) ? { state: 'ready', version: m[3], sha256: m[1], url: `${RELEASES}/download/v${m[3]}/${m[2]}` } : { state: 'none' };
@@ -407,7 +411,7 @@ class Logic {
       for (const o of [...this.cores.offers]) {
         this.coreWork = { ...o, got: 0 };
         this.tell('changed');
-        try { this.cores = await this.phone('coreInstall', o.name); done.push(o); } catch (e) { failed = e; if (/لغو/.test(e.message)) break; }
+        try { this.cores = await this.phone('coreInstall', o.name); done.push(o); } catch (e) { failed = e; if (e.message === tr('لغو شد')) break; }
       }
     } finally { this.coreWork = null; this.tell('changed'); }
     if (failed) this.cores = (await this.phone('cores')) || this.cores;
@@ -418,7 +422,7 @@ class Logic {
   /** A new sing-box needs the app to start again, a new Xray only the connection, and only one that uses it. */
   async useCores(done, failed) {
     if (done.some((o) => o.name === 'sing-box')) {
-      this.data.news = [`${done.map(coreName).join(' و ')} آماده است`, failed?.message].filter(Boolean).join('؛ ');
+      this.data.news = [tr`${done.map(coreName).join(tr(' و '))} آماده است`, failed?.message].filter(Boolean).join(tr('؛ '));
       await this.restart();
     } else if (done.length && this.active() && (await this.prepare()).xray) await this.connect();
   }
@@ -433,7 +437,7 @@ class Logic {
   async ownCores() {
     const r = await this.phone('coresBack');
     this.cores = r.cores;
-    if (r.restart) { this.data.news = 'هسته‌های خود رها برگشتند'; await this.restart(); } else { this.changed(); if (this.active()) await this.connect(); }
+    if (r.restart) { this.data.news = tr('هسته‌های خود رها برگشتند'); await this.restart(); } else { this.changed(); if (this.active()) await this.connect(); }
   }
 
   /** Things that are due, asked for whenever the window opens. */
@@ -473,7 +477,7 @@ class Logic {
   async publicIp(which) {
     const text = await this.phone('get', which === 'direct' ? 'probe-direct' : 'probe-in', 'https://www.cloudflare.com/cdn-cgi/trace');
     const o = Object.fromEntries(text.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
-    if (!o.ip) throw new Error('IP معلوم نشد');
+    if (!o.ip) throw new Error(tr('IP معلوم نشد'));
     return { ip: o.ip, country: o.loc };
   }
 }

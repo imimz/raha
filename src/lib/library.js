@@ -2,6 +2,7 @@
 // Servers and subscriptions: adding, refreshing, removing. Pure data, no Electron.
 const crypto = require('crypto');
 const { parseText, parseUserInfo, b64decode } = require('./parser');
+const { tr } = require('./lang');
 
 const id = (...p) => crypto.createHash('sha1').update(p.join('\0')).digest('hex').slice(0, 14);
 const isUrl = (s) => /^https?:\/\/\S+$/i.test(s);
@@ -75,7 +76,7 @@ function addManual(data, text, groupId = 'manual') {
 function applySub(data, sub, body, headers = {}) {
   const parsed = parseText(body);
   if (!parsed.servers.length) {
-    throw new Error(/^\s*</.test(body) ? 'این نشانی به‌جای ساب، یک صفحه‌ی وب برگرداند' : 'هیچ سروری در این ساب پیدا نشد');
+    throw new Error(/^\s*</.test(body) ? tr('این نشانی به‌جای ساب، یک صفحه‌ی وب برگرداند') : tr('هیچ سروری در این ساب پیدا نشد'));
   }
   const fresh = toServers(parsed, sub.id);
   const old = data.servers.filter((s) => s.groupId === sub.id);
@@ -123,9 +124,9 @@ function revive(data, { all = false } = {}) {
 }
 
 function newSub(data, url, name, proxy = false) {
-  if (!isUrl(url)) throw new Error('لینک ساب باید با http یا https شروع شود');
+  if (!isUrl(url)) throw new Error(tr('لینک ساب باید با http یا https شروع شود'));
   const sid = id(proxy ? 'proxy-sub' : 'sub', url);
-  if (data.subs.some((s) => s.id === sid)) throw new Error('این ساب قبلاً اضافه شده است');
+  if (data.subs.some((s) => s.id === sid)) throw new Error(tr('این ساب قبلاً اضافه شده است'));
   const label = String(name || '').trim();
   return { id: sid, url, name: label || new URL(url).hostname, renamed: !!label, info: null, updatedAt: 0, ...(proxy ? { proxy } : {}) };
 }

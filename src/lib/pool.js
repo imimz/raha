@@ -10,6 +10,7 @@ const { dropInvalid } = require('./bench');
 const { Meter } = require('./meter');
 const { isXray } = require('./xray');
 const probe = require('./probe');
+const { tr } = require('./lang');
 
 const MODES = ['fastest', 'load', 'stable', 'spread', 'main'];
 const MAX = 300;          // servers in use at once; the rest of a huge subscription would only be tested for nothing
@@ -136,7 +137,7 @@ class Pool extends EventEmitter {
       const list = [...usable.filter((s) => !s.off), ...usable.filter((s) => s.off)].slice(0, MAX);
       if (!await this.waitForPort(settings, stale)) {
         if (stale()) return;
-        throw new Error(`پورت ${settings.mixedPort} را برنامه‌ی دیگری گرفته است. عددش را عوض کنید یا آن برنامه را ببندید.`);
+        throw new Error(tr`پورت ${settings.mixedPort} را برنامه‌ی دیگری گرفته است. عددش را عوض کنید یا آن برنامه را ببندید.`);
       }
       try { await this.launch(list, settings, warp, stale); } catch (e) {
         await this.halt();
@@ -257,7 +258,7 @@ class Pool extends EventEmitter {
       if (!alive && !all && this.members.length > members.length) { setImmediate(() => this.check({ all: true })); return; }
       // WireGuard servers look names up through the pool itself, so a dead one must not keep that place.
       if (!alive) await this.point(this.members.filter((m) => this.enabled(m)).at(this.turn++ % members.length));
-      const note = alive ? null : DEAD;
+      const note = alive ? null : tr(DEAD);
       if (this.state.status === 'on' && note !== this.state.note) this.setState({ status: 'on', note });
       this.plan(alive);
     })().catch(() => {}).finally(() => { if (this.checking === job) this.checking = null; });

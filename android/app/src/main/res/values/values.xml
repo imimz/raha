@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">رها</string>
+    <string name="app_name">Raha</string>
     <color name="ground">#0f1415</color>
     <color name="icon_ground">#0f766c</color>
     <style name="Raha" parent="@android:style/Theme.Material.NoActionBar">

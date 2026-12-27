@@ -77,7 +77,7 @@ final class Bridge {
             case "check": Runner.setup(c); try { Core.check(a.getString(0)); return ""; } catch (Exception e) { return String.valueOf(e.getMessage()); }
             case "test": test(a.getJSONObject(0), a.getInt(1)); return null;
             case "stopTest": { Runner t = test; if (t != null) t.stop(); return null; }
-            case "get": { Runner r = RahaService.running(); if (r == null || r.core() == null) throw new IOException("وصل نیست"); return r.core().get(a.getString(0), Runner.USER, a.getString(1), 10000); }
+            case "get": { Runner r = RahaService.running(); if (r == null || r.core() == null) throw new IOException(Lang.t("وصل نیست", "Not connected")); return r.core().get(a.getString(0), Runner.USER, a.getString(1), 10000); }
             case "http": return http(a.getJSONObject(0));
             case "rules": rule(c, a.getString(0), a.getString(1)); return rules(c);
             case "apps": return apps(c);
@@ -99,6 +99,7 @@ final class Bridge {
             case "coresBack": Cores.drop(c, Cores.XRAY, false); Cores.drop(c, Cores.BOX, false); return new JSONObject().put("cores", Cores.json(c)).put("restart", Cores.stale);
             case "restart": restart(a.getBoolean(0)); return LATER;
             case "tile": activity.offerTile(id, a.getBoolean(0)); return LATER;
+            case "language": Lang.set(c, a.getString(0)); RahaService.renew(); Tile.refresh(c); activity.home("settings"); return null;
             case "bars": activity.bars(a.getBoolean(0)); return null;
             default: throw new IOException("unknown call " + name);
         }
@@ -129,7 +130,7 @@ final class Bridge {
 
     private static HttpURLConnection connect(JSONObject o) throws Exception {
         URL u = new URL(o.getString("url"));
-        if (!u.getProtocol().equals("https") && !u.getProtocol().equals("http")) throw new IOException("نشانی نامعتبر است");
+        if (!u.getProtocol().equals("https") && !u.getProtocol().equals("http")) throw new IOException(Lang.t("نشانی نامعتبر است", "The address is not valid"));
         HttpURLConnection h = open(u);
         h.setConnectTimeout(12000);
         h.setReadTimeout(20000);
@@ -162,14 +163,14 @@ final class Bridge {
 
     /** One file of the site lists; the core has to be able to read it before it replaces the old one. */
     private static void rule(Context c, String tag, String url) throws Exception {
-        if (!tag.matches("[a-z-]+")) throw new IOException("نام نامعتبر");
+        if (!tag.matches("[a-z-]+")) throw new IOException(Lang.t("نام نامعتبر", "Invalid name"));
         HttpURLConnection h = connect(new JSONObject().put("url", url));
         byte[] b;
         try {
-            if (h.getResponseCode() != 200) throw new IOException("دانلود ناموفق بود (کد " + h.getResponseCode() + ")");
+            if (h.getResponseCode() != 200) throw new IOException(Lang.t("دانلود ناموفق بود (کد ", "The download failed (code ") + h.getResponseCode() + ")");
             try (InputStream in = h.getInputStream()) { b = Files.read(in, 50_000_000); }
         } finally { h.disconnect(); }
-        if (b.length < 4 || b[0] != 'S' || b[1] != 'R' || b[2] != 'S') throw new IOException("فایل قوانین دریافتی سالم نیست");
+        if (b.length < 4 || b[0] != 'S' || b[1] != 'R' || b[2] != 'S') throw new IOException(Lang.t("فایل قوانین دریافتی سالم نیست", "The rules file that arrived is damaged"));
         File trial = new File(c.getCacheDir(), tag + ".srs");
         try {
             Files.write(trial, b);

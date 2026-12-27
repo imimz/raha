@@ -5,6 +5,7 @@ const path = require('path');
 const { appRules, cleanRule, related, relatedIps, split, wanted } = require('./sites');
 const { EVERY } = require('./services');
 const { isXray, xrayHosts, buildXrayConfig, USER } = require('./xray');
+const { tr } = require('./lang');
 
 const DNS_REMOTE = {
   cloudflare: { label: 'Cloudflare', url: 'https://1.1.1.1/dns-query' },
@@ -66,6 +67,7 @@ const DEFAULTS = {
   closeToTray: true,
   subInterval: 12, updateCheck: true,          // hours, 0 = off
   theme: 'dark',
+  language: '',             // fa | en, set on the first start; see lib/lang.js
   logLevel: 'info',
 };
 
@@ -89,11 +91,11 @@ function parseDns(url, tag) {
   if (url === 'local') return { type: 'local', tag };
   const text = /:\/\//.test(url) ? url : `udp://${url}`;
   let u;
-  try { u = new URL(text.replace(/^[a-z0-9]+:/i, 'http:')); } catch { throw new Error(`نشانی DNS نامعتبر است: ${url}`); }
+  try { u = new URL(text.replace(/^[a-z0-9]+:/i, 'http:')); } catch { throw new Error(tr`نشانی DNS نامعتبر است: ${url}`); }
   const scheme = text.split('://')[0].toLowerCase();
   const type = { udp: 'udp', tcp: 'tcp', tls: 'tls', https: 'https', h3: 'h3', quic: 'quic' }[scheme];
   const host = u.hostname.replace(/^\[|\]$/g, '');
-  if (!type || !host) throw new Error(`نشانی DNS نامعتبر است: ${url}`);
+  if (!type || !host) throw new Error(tr`نشانی DNS نامعتبر است: ${url}`);
   const s = { type, tag, server: host };
   if (u.port) s.server_port = Number(u.port);
   if ((type === 'https' || type === 'h3') && u.pathname && u.pathname !== '/') s.path = u.pathname;
@@ -189,7 +191,7 @@ function tuneOutbound(src, settings) {
 
 function warpEndpoint(account, endpoint, tag, detour) {
   const m = /^\[?(.+?)\]?:(\d+)$/.exec(endpoint || account.endpoint || 'engage.cloudflareclient.com:2408');
-  if (!m) throw new Error('نشانی Endpoint وارپ نامعتبر است');
+  if (!m) throw new Error(tr('نشانی Endpoint وارپ نامعتبر است'));
   const ep = {
     type: 'wireguard', tag, mtu: 1280, address: account.addresses, private_key: account.privateKey,
     peers: [{
@@ -225,13 +227,13 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
   const useWarpAlone = !dnsOnly && !pool && s.selected === 'warp';
   // One WARP account cannot be the exit of two cores at once, so as an exit it belongs to the VPN.
   const warpMode = dnsOnly || useWarpAlone || (pool && s.warpMode === 'after') ? 'off' : s.warpMode;
-  if ((useWarpAlone || warpMode !== 'off') && !warp) throw new Error('اول باید حساب WARP ساخته شود');
+  if ((useWarpAlone || warpMode !== 'off') && !warp) throw new Error(tr('اول باید حساب WARP ساخته شود'));
 
   if (!dnsOnly) {
     if (useWarpAlone) {
       endpoints.push(warpEndpoint(warp, s.warpEndpoint, 'proxy'));
     } else {
-      if (!servers.length) throw new Error('هنوز سروری انتخاب نشده است');
+      if (!servers.length) throw new Error(tr('هنوز سروری انتخاب نشده است'));
       if (warpMode === 'before') endpoints.push(warpEndpoint(warp, s.warpEndpoint, 'warp'));
       link = bridge(servers, runtime, s);
       const tags = servers.map((_, i) => (servers.length === 1 && !pool ? 'proxy' : `server-${i}`));

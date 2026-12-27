@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, session, nativeImage, clipboard, nativeTheme, Notification, powerMonitor } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, session, nativeImage, clipboard, nativeTheme, Notification, powerMonitor, screen, desktopCapturer } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -19,6 +19,7 @@ const { WHOAMI, POWERSHELL, EXPLORER } = require('./lib/system');
 const { Core } = require('./lib/core');
 const { sampleConfig, isXray } = require('./lib/xray');
 const { listApps, steamLibraries, needsFolder, playGames, playGamesRoot, wholeProgram } = require('./lib/apps');
+const { tr, guess, setLang, getLang, LANGS } = require('./lib/lang');
 
 const argv = process.argv;
 const dataArg = argv.find((a) => a.startsWith('--data='));
@@ -53,6 +54,9 @@ const corePath = () => exeOf('sing-box');
 const store = new Store(path.join(userDir, 'data.json'), { settings: DEFAULTS, servers: [], subs: [], warp: null, coreVersion: '', xrayVersion: '', usage: {}, readBy: '', proxySplit: false, pings: 0 });
 store.data.settings = { ...DEFAULTS, ...store.data.settings };
 const data = store.data;
+// Until 1.14 there was only Persian; whoever comes from there keeps it. A new user's language is guessed once Electron can tell.
+if (!data.settings.language && data.readBy) data.settings.language = 'fa';
+setLang(data.settings.language);
 // Before 1.8 the ping included every handshake; those numbers must not stand beside the new ones.
 if (data.pings !== 1) { for (const s of data.servers) if (s.delay > 0) delete s.delay; data.pings = 1; }
 // A newer version may read some links better than the one that stored them.
@@ -136,7 +140,7 @@ async function checkUpdate() {
     release = await selfupdate.latest(smartFetch, kind, { home: releases });
     const fresh = selfupdate.newer(release.version, app.getVersion());
     setUpdate({ state: fresh ? 'ready' : 'none', version: release.version, size: release.size, checked: Date.now() });
-    if (fresh && data.updateTold !== release.version) { data.updateTold = release.version; store.save(); notify(`نسخه‌ی ${release.version} آماده است؛ از خود برنامه می‌توانی نصبش کنی`); }
+    if (fresh && data.updateTold !== release.version) { data.updateTold = release.version; store.save(); notify(tr`نسخه‌ی ${release.version} آماده است؛ از خود برنامه می‌توانی نصبش کنی`); }
   } catch (e) { setUpdate({ state: before }); throw e; }
 }
 
@@ -164,8 +168,8 @@ async function installUpdate() {
     delete data.updating;
     setUpdate({ state: 'ready', got: 0 });
     if (stopDownload.signal.aborted) return;
-    if (['EPERM', 'EACCES', 'EROFS'].includes(e.code)) throw new Error('رها اجازه‌ی نوشتن در پوشه‌ی خودش را ندارد؛ فایلش را به پوشه‌ی دیگری ببر');
-    if (e.code === 'ENOSPC') throw new Error('جا روی دیسک تمام شد');
+    if (['EPERM', 'EACCES', 'EROFS'].includes(e.code)) throw new Error(tr('رها اجازه‌ی نوشتن در پوشه‌ی خودش را ندارد؛ فایلش را به پوشه‌ی دیگری ببر'));
+    if (e.code === 'ENOSPC') throw new Error(tr('جا روی دیسک تمام شد'));
     throw e;
   }
   quit();
@@ -191,7 +195,7 @@ const push = (type, value) => { if (win && !win.isDestroyed()) win.webContents.s
 function snapshot() {
   const mine = new Set(library.proxyServers(data));
   return {
-    settings: data.settings, subs: data.subs, state: engine.state, pool: pool.state, stats, dirty, admin, traffic, sites: { state: sites.state, more: data.settings.rules.map(related), apps: Object.entries(APPS).map(([id, { name, note, own }]) => ({ id, name, note, own })) },
+    settings: data.settings, subs: data.subs, state: engine.state, pool: pool.state, stats, dirty, admin, traffic, sites: { state: sites.state, more: data.settings.rules.map(related), apps: Object.entries(APPS).map(([id, { name, note, own }]) => ({ id, name, note: note && tr(note), own })) },
     servers: data.servers.map((x) => { const { outbound, raw, ...s } = x; return { ...s, proxy: mine.has(x), ok: !!outbound, net: isXray({ outbound }) ? outbound.network : undefined, secure: !outbound || isSecure(outbound), unchecked: !!outbound?.tls?.insecure }; }),
     update,
     warp: data.warp && { plus: data.warp.plus, addresses: data.warp.addresses, createdAt: data.warp.createdAt },
@@ -199,7 +203,7 @@ function snapshot() {
     rulesReady: Object.keys(updates.ruleFiles(rulesDir)), version: app.getVersion(), cores: current, playGames: playGames(),
   };
 }
-const labels = (t) => Object.entries(t).map(([k, v]) => [k, v.label]);
+const labels = (t) => Object.entries(t).map(([k, v]) => [k, tr(v.label)]);
 const isSecure = (o) => !!o.tls?.enabled || (isXray({ outbound: o }) ? o.secure :  ['wireguard', 'shadowsocks', 'vmess', 'hysteria', 'hysteria2', 'tuic', 'ssh'].includes(o.type));
 const current = { 'sing-box': '', xray: '' };
 
@@ -237,27 +241,27 @@ function syncProxy() {
 
 const ENUMS = {
   mode: ['tun', 'proxy', 'dns'], poolMode: MODES, appMode: ['all', 'only', 'except'], tunStack: ['mixed', 'system', 'gvisor'], fragment: ['off', 'record', 'tcp'],
-  warpMode: ['off', 'before', 'after'], theme: ['dark', 'light', 'system'], logLevel: ['error', 'warn', 'info', 'debug'],
+  warpMode: ['off', 'before', 'after'], theme: ['dark', 'light', 'system'], language: Object.keys(LANGS), logLevel: ['error', 'warn', 'info', 'debug'],
 };
 function validate(patch) {
   const out = {};
   for (const [k, v] of Object.entries(patch)) {
     if (!(k in DEFAULTS)) continue;
-    if (typeof v !== typeof DEFAULTS[k] || Array.isArray(v) !== Array.isArray(DEFAULTS[k])) throw new Error('مقدار تنظیم نامعتبر است');
-    if (ENUMS[k] && !ENUMS[k].includes(v)) throw new Error('مقدار تنظیم نامعتبر است');
-    if (k === 'mixedPort' && !(Number.isInteger(v) && v >= 1024 && v <= 65535)) throw new Error('پورت باید عددی بین ۱۰۲۴ و ۶۵۵۳۵ باشد');
-    if (k === 'mixedPort' && v !== data.settings.mixedPort && active() && v === engine.runtime?.systemPort) throw new Error('این پورت را همین حالا بخش VPN رها گرفته است؛ عدد دیگری بگذارید');
-    if (k === 'poolMain' && v && !library.proxyServers(data).some((s) => s.id === v && s.outbound)) throw new Error('این سرور در بخش پروکسی نیست');
-    if (k === 'mtu' && !(Number.isInteger(v) && v >= 1280 && v <= 9000)) throw new Error('MTU باید بین ۱۲۸۰ و ۹۰۰۰ باشد');
+    if (typeof v !== typeof DEFAULTS[k] || Array.isArray(v) !== Array.isArray(DEFAULTS[k])) throw new Error(tr('مقدار تنظیم نامعتبر است'));
+    if (ENUMS[k] && !ENUMS[k].includes(v)) throw new Error(tr('مقدار تنظیم نامعتبر است'));
+    if (k === 'mixedPort' && !(Number.isInteger(v) && v >= 1024 && v <= 65535)) throw new Error(tr('پورت باید عددی بین ۱۰۲۴ و ۶۵۵۳۵ باشد'));
+    if (k === 'mixedPort' && v !== data.settings.mixedPort && active() && v === engine.runtime?.systemPort) throw new Error(tr('این پورت را همین حالا بخش VPN رها گرفته است؛ عدد دیگری بگذارید'));
+    if (k === 'poolMain' && v && !library.proxyServers(data).some((s) => s.id === v && s.outbound)) throw new Error(tr('این سرور در بخش پروکسی نیست'));
+    if (k === 'mtu' && !(Number.isInteger(v) && v >= 1280 && v <= 9000)) throw new Error(tr('MTU باید بین ۱۲۸۰ و ۹۰۰۰ باشد'));
     if (/^dns\w+Custom$/.test(k) && v.trim()) parseDns(v.trim(), 'x');
-    if (k === 'lanPassword' && v && !/^[\w.~-]{8,64}$/.test(v)) throw new Error('رمز باید ۸ تا ۶۴ حرف یا عدد انگلیسی باشد');
-    if (k === 'apps' && !v.every((a) => typeof a?.path === 'string' && typeof a.name === 'string')) throw new Error('فهرست برنامه‌ها نامعتبر است');
-    if (k === 'proxyApps' && !v.every((id) => typeof id === 'string' && Object.hasOwn(APPS, id))) throw new Error('این برنامه شناخته نشد');
-    if (k === 'testUrl' && !library.isUrl(v)) throw new Error('نشانی تست باید با http یا https شروع شود');
-    if (k === 'warpEndpoint' && v && !/^\[?[\w.:-]+\]?:\d+$/.test(v)) throw new Error('Endpoint باید به شکل 162.159.192.1:2408 باشد');
-    if (k === 'rules' && !v.every((r) => RULE_TYPES.includes(r.type) && ['proxy', 'direct', 'block'].includes(r.action) && String(r.value || '').trim())) throw new Error('قانون ناقص است');
+    if (k === 'lanPassword' && v && !/^[\w.~-]{8,64}$/.test(v)) throw new Error(tr('رمز باید ۸ تا ۶۴ حرف یا عدد انگلیسی باشد'));
+    if (k === 'apps' && !v.every((a) => typeof a?.path === 'string' && typeof a.name === 'string')) throw new Error(tr('فهرست برنامه‌ها نامعتبر است'));
+    if (k === 'proxyApps' && !v.every((id) => typeof id === 'string' && Object.hasOwn(APPS, id))) throw new Error(tr('این برنامه شناخته نشد'));
+    if (k === 'testUrl' && !library.isUrl(v)) throw new Error(tr('نشانی تست باید با http یا https شروع شود'));
+    if (k === 'warpEndpoint' && v && !/^\[?[\w.:-]+\]?:\d+$/.test(v)) throw new Error(tr('Endpoint باید به شکل 162.159.192.1:2408 باشد'));
+    if (k === 'rules' && !v.every((r) => RULE_TYPES.includes(r.type) && ['proxy', 'direct', 'block'].includes(r.action) && String(r.value || '').trim())) throw new Error(tr('قانون ناقص است'));
     out[k] = k === 'rules' ? v.map(cleanRule) : v;
-    if (k === 'rules' && out[k].some((r) => !r.value)) throw new Error('نشانی سایت درست نیست؛ مثلاً instagram.com بنویسید');
+    if (k === 'rules' && out[k].some((r) => !r.value)) throw new Error(tr('نشانی سایت درست نیست؛ مثلاً instagram.com بنویسید'));
   }
   return out;
 }
@@ -265,18 +269,18 @@ function validate(patch) {
 const reconnect = () => { dirty = false; return engine.connect(); };
 
 function notify(body) {
-  if (Notification.isSupported() && (!win || !win.isVisible())) new Notification({ title: 'رها', body, icon: path.join(__dirname, 'ui', 'icon.png') }).show();
+  if (Notification.isSupported() && (!win || !win.isVisible())) new Notification({ title: tr('رها'), body, icon: path.join(__dirname, 'ui', 'icon.png') }).show();
 }
 
 // --- subscriptions ------------------------------------------------------------------------
 async function refreshSub(sub, { fresh = false } = {}) {
   try {
     let res;
-    try { res = await smartFetch(sub.url, { headers: { 'User-Agent': `Raha/${app.getVersion()}` } }); } catch { throw new Error('سرور ساب در دسترس نیست'); }
-    if (!res.ok) throw new Error(`سرور ساب خطای ${res.status} داد`);
+    try { res = await smartFetch(sub.url, { headers: { 'User-Agent': `Raha/${app.getVersion()}` } }); } catch { throw new Error(tr('سرور ساب در دسترس نیست')); }
+    if (!res.ok) throw new Error(tr`سرور ساب خطای ${res.status} داد`);
     const text = (await updates.readBody(res, 12e6)).toString('utf8');
     // It may have been removed while the download was running.
-    if (!fresh && !data.subs.includes(sub)) throw new Error('این ساب حذف شده است');
+    if (!fresh && !data.subs.includes(sub)) throw new Error(tr('این ساب حذف شده است'));
     return library.applySub(data, sub, text, Object.fromEntries(res.headers));
   } catch (e) { sub.error = e.message; throw e; }
 }
@@ -368,11 +372,12 @@ const api = {
     if (active() && touched.some((k) => NEEDS_RECONNECT.includes(k) || (k === 'proxyApps' && data.settings.mode === 'proxy'))) dirty = true;
     if (touched.includes('launchAtLogin') || touched.includes('startHidden')) applyLogin();
     if (touched.includes('theme')) nativeTheme.themeSource = data.settings.theme;
+    if (touched.includes('language')) speak();
     changed();
     updateTray();
   },
   select: async (id) => {
-    if (!['auto', 'warp'].includes(id) && !library.vpnServers(data).some((s) => s.id === id && s.outbound)) throw new Error('این سرور قابل استفاده نیست');
+    if (!['auto', 'warp'].includes(id) && !library.vpnServers(data).some((s) => s.id === id && s.outbound)) throw new Error(tr('این سرور قابل استفاده نیست'));
     data.settings.selected = vpnServer = id;
     changed();
     if (active() && data.settings.mode !== 'dns') await reconnect();
@@ -395,10 +400,27 @@ const api = {
       out.added += r.added; out.duplicate += r.duplicate; out.errors.push(...r.errors);
     }
     changed();
-    if (!out.added && !out.duplicate) throw new Error(out.errors[0]?.error || 'لینک یا کانفیگی در این متن پیدا نشد');
+    if (!out.added && !out.duplicate) throw new Error(out.errors[0]?.error || tr('لینک یا کانفیگی در این متن پیدا نشد'));
     return out;
   },
-  addClipboard: (proxy) => api.add(clipboard.readText(), proxy),
+  addClipboard: async (proxy) => {
+    const text = clipboard.readText();
+    const picture = text.trim() ? null : clipboard.readImage();
+    if (picture && !picture.isEmpty()) return { added: 0, pictures: [picture.toDataURL()] }; // of a QR code; the window reads it
+    if (!text.trim()) throw new Error(tr('چیزی کپی نکرده‌ای'));
+    return api.add(text, proxy);
+  },
+  /** The screens as they are without this window in the way, to look for a QR code; the pictures are not kept. */
+  grabScreen: async () => {
+    const { width, height } = screen.getAllDisplays().reduce((m, d) => ({ width: Math.max(m.width, d.size.width * d.scaleFactor), height: Math.max(m.height, d.size.height * d.scaleFactor) }), { width: 0, height: 0 });
+    win.setOpacity(0);
+    try {
+      await new Promise((r) => setTimeout(r, 250));
+      const l = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(width), height: Math.round(height) } });
+      return { added: 0, screen: true, pictures: l.filter((s) => !s.thumbnail.isEmpty()).map((s) => s.thumbnail.toDataURL()) };
+    } finally { win.setOpacity(1); }
+  },
+  linkOf: (id) => data.servers.find((x) => x.id === id)?.raw || '',
   copyToProxy: () => { const n = library.copyToProxy(data); changed(); return n; },
   poolServer: (id, use) => {
     const s = library.proxyServers(data).find((x) => x.id === id);
@@ -408,10 +430,13 @@ const api = {
   },
   poolCheck: () => pool.check({ all: true }),
   addFile: async (proxy) => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'کانفیگ', extensions: ['conf', 'txt', 'json'] }] });
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: tr('کانفیگ'), extensions: ['conf', 'txt', 'json', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }] });
     let added = 0;
+    const pictures = [];
     for (const f of r.filePaths) {
       if (fs.statSync(f).size > 12e6) continue;
+      const kind = path.extname(f).slice(1).toLowerCase().replace('jpg', 'jpeg');
+      if (['png', 'jpeg', 'webp', 'bmp', 'gif'].includes(kind)) { pictures.push(`data:image/${kind};base64,${fs.readFileSync(f, 'base64')}`); continue; }
       const before = data.servers.length;
       const text = fs.readFileSync(f, 'utf8');
       library.addManual(data, text, proxy ? 'proxy' : 'manual');
@@ -420,7 +445,7 @@ const api = {
       added += data.servers.length - before;
     }
     changed();
-    return { added, canceled: r.canceled };
+    return { added, pictures, canceled: r.canceled };
   },
   refreshSub: async (id) => {
     const sub = data.subs.find((s) => s.id === id);
@@ -466,25 +491,25 @@ const api = {
       const root = playGamesRoot(String(a.path));
       if (root) for (let i = apps.length - 1; i >= 0; i--) if (apps[i].path.length > root.length && playGamesRoot(apps[i].path)) apps.splice(i, 1);
       put({ name: String(a.name), path: String(a.path), folder: !!a.folder || needsFolder(a.path) });
-      if (/\\steam\.exe$/i.test(a.path)) for (const d of steamLibraries(a.path)) put({ name: `بازی‌های استیم در ${d.slice(0, 2)}`, path: d, folder: true });
+      if (/\\steam\.exe$/i.test(a.path)) for (const d of steamLibraries(a.path)) put({ name: tr`بازی‌های استیم در ${d.slice(0, 2)}`, path: d, folder: true });
     }
     // Choosing an app without a split mode would do nothing, so switch on the obvious one.
     api.settings({ apps, ...(data.settings.appMode === 'all' ? { appMode: 'only' } : {}) });
   },
   pickApp: async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'برنامه', extensions: ['exe'] }] });
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: tr('برنامه'), extensions: ['exe'] }] });
     if (r.filePaths[0]) api.addApps([{ name: path.basename(r.filePaths[0], '.exe'), path: r.filePaths[0] }]);
   },
   pickFolder: async () => {
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
     const f = r.filePaths[0];
     if (!f) return;
-    if (/^[a-z]:\\?$/i.test(f)) throw new Error('یک پوشه انتخاب کنید، نه کل درایو');
+    if (/^[a-z]:\\?$/i.test(f)) throw new Error(tr('یک پوشه انتخاب کنید، نه کل درایو'));
     api.addApps([{ name: path.basename(f), path: f, folder: true }]);
   },
   warpRegister: async () => { data.warp = await warp.register(smartFetch); changed({ now: true }); },
   warpLicense: async (key) => {
-    if (!/^[\w]{8}-[\w]{8}-[\w]{8}$/.test(key.trim())) throw new Error('کلید باید به شکل xxxxxxxx-xxxxxxxx-xxxxxxxx باشد');
+    if (!/^[\w]{8}-[\w]{8}-[\w]{8}$/.test(key.trim())) throw new Error(tr('کلید باید به شکل xxxxxxxx-xxxxxxxx-xxxxxxxx باشد'));
     data.warp = await warp.applyLicense(smartFetch, data.warp, key.trim());
     changed();
   },
@@ -495,13 +520,13 @@ const api = {
   },
   warpScan: async () => {
     if (scanning) return null;
-    if (active() && data.settings.mode === 'tun') throw new Error('برای جست‌وجوی Endpoint، اول اتصال تونل را قطع کنید');
+    if (active() && data.settings.mode === 'tun') throw new Error(tr('برای جست‌وجوی Endpoint، اول اتصال تونل را قطع کنید'));
     scanning = true;
     try { return await warp.scan(data.warp, { onProgress: (done, total, found) => push('scan', { done, total, found }) }); } finally { scanning = false; }
   },
   ip: async (which) => {
     const st = engine.state;
-    if (st.status !== 'on') throw new Error('وصل نیست');
+    if (st.status !== 'on') throw new Error(tr('وصل نیست'));
     return engine.publicIp(which);
   },
   // Ids carry a letter for the core they belong to.
@@ -517,7 +542,7 @@ const api = {
     changed();
   },
   coreCheck: async (kind) => {
-    if (!Object.hasOwn(CORES, kind)) throw new Error('هسته‌ی ناشناخته');
+    if (!Object.hasOwn(CORES, kind)) throw new Error(tr('هسته‌ی ناشناخته'));
     const r = await updates.latestCore(smartFetch, kind);
     return { ...r, newer: updates.newer(r.version, current[kind]) };
   },
@@ -559,7 +584,7 @@ const api = {
     const list = args.map((a) => q(`"${a}"`)).join(',');
     app.releaseSingleInstanceLock();
     execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath ${q(exe)} -ArgumentList ${list} -Verb RunAs`], { windowsHide: true }, (e) => {
-      if (e) { app.requestSingleInstanceLock(); reject(new Error('اجازه‌ی مدیر داده نشد')); return; }
+      if (e) { app.requestSingleInstanceLock(); reject(new Error(tr('اجازه‌ی مدیر داده نشد'))); return; }
       resolve();
       quit();
     });
@@ -571,14 +596,14 @@ const api = {
     return true;
   },
   importData: async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'پشتیبان رها', extensions: ['json'] }] });
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: tr('پشتیبان رها'), extensions: ['json'] }] });
     if (r.canceled) return false;
     let j;
     try { j = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { j = null; }
     const text = (...v) => v.every((x) => typeof x === 'string' && x);
     if (j?.raha !== 1 || !Array.isArray(j.servers) || !Array.isArray(j.subs) || !j.servers.every((s) => text(s?.id, s?.raw, s?.name, s?.groupId))
-      || !j.subs.every((s) => text(s?.id, s?.name) && library.isUrl(s.url))) throw new Error('این فایل پشتیبان رها نیست');
-    const settings = validate({ ...j.settings, ...(Array.isArray(j.settings?.rules) ? { rules: cleanRules(j.settings.rules) } : {}) });
+      || !j.subs.every((s) => text(s?.id, s?.name) && library.isUrl(s.url))) throw new Error(tr('این فایل پشتیبان رها نیست'));
+    const settings = validate({ ...j.settings, language: getLang(), ...(Array.isArray(j.settings?.rules) ? { rules: cleanRules(j.settings.rules) } : {}) });
     await engine.disconnect();
     Object.assign(data, { settings: { ...DEFAULTS, ...settings }, servers: j.servers, subs: j.subs, warp: j.warp || null, proxySplit: j.subs.some((s) => s.proxy) || j.servers.some((s) => s.groupId === 'proxy') || !!j.proxySplit });
     library.revive(data, { all: true });
@@ -592,7 +617,7 @@ const api = {
   // By way of Explorer, so that a Telegram started by this does not run as administrator like Raha may.
   // The quotes are needed: without them Explorer stumbles over the "=" and opens the Documents folder.
   telegramProxy: () => new Promise((resolve, reject) => {
-    if (!app.getApplicationNameForProtocol('tg://')) { reject(new Error('تلگرام روی این سیستم پیدا نشد')); return; }
+    if (!app.getApplicationNameForProtocol('tg://')) { reject(new Error(tr('تلگرام روی این سیستم پیدا نشد'))); return; }
     execFile(EXPLORER, [`"tg://socks?server=127.0.0.1&port=${data.settings.mixedPort}"`], { windowsVerbatimArguments: true }, () => resolve());
   }),
   openLogs: () => shell.openPath(engine.workDir),
@@ -601,7 +626,7 @@ const api = {
 
 ipcMain.handle('call', async (event, name, args) => {
   // Only our own page may call in.
-  if (event.senderFrame !== win?.webContents.mainFrame || !Object.hasOwn(api, name)) return { error: 'درخواست نامعتبر' };
+  if (event.senderFrame !== win?.webContents.mainFrame || !Object.hasOwn(api, name)) return { error: tr('درخواست نامعتبر') };
   try { return { value: await api[name](...args) }; } catch (e) { return { error: e.message, code: e.code }; }
 });
 
@@ -612,7 +637,7 @@ engine.on('state', (s) => {
   updateTray();
   if (['on', 'off', 'error'].includes(s.status)) syncProxy(); // it may have taken or given back the Windows proxy
   if (s.status === 'on' && last !== 'on') {
-    notify(s.warning || 'وصل شد');
+    notify(s.warning || tr('وصل شد'));
     const ready = updates.ruleFiles(rulesDir);
     if (!s.warning && ((data.settings.bypassIran && !ready['geosite-ir']) || (data.settings.blockAds && !ready.ads))) api.updateRules().catch(() => {});
   }
@@ -684,17 +709,17 @@ function show() {
 function updateTray() {
   if (!tray) return;
   const s = engine.state.status;
-  const label = { on: 'وصل', connecting: 'در حال اتصال', disconnecting: 'در حال قطع', error: 'خطا', off: 'قطع' }[s];
-  tray.setToolTip(`رها، VPN: ${label}${pool.state.status === 'on' ? `، پروکسی ${data.settings.mixedPort} روشن` : ''}`);
+  const label = { on: tr('وصل'), connecting: tr('در حال اتصال'), disconnecting: tr('در حال قطع'), error: tr('خطا'), off: tr('قطع') }[s];
+  tray.setToolTip(tr`رها، VPN: ${label}${pool.state.status === 'on' ? tr`، پروکسی ${data.settings.mixedPort} روشن` : ''}`);
   tray.setImage(nativeImage.createFromPath(path.join(__dirname, 'ui', s === 'on' ? 'tray-on.png' : 'tray-off.png')));
   const mode = (m, l) => ({ label: l, type: 'radio', checked: data.settings.mode === m, click: () => { api.settings({ mode: m }); if (active()) reconnect(); } });
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'باز کردن رها', click: show },
-    active() ? { label: 'قطع VPN', click: () => api.disconnect() } : { label: 'وصل VPN', click: () => api.connect() },
+    { label: tr('باز کردن رها'), click: show },
+    active() ? { label: tr('قطع VPN'), click: () => api.disconnect() } : { label: tr('وصل VPN'), click: () => api.connect() },
     { type: 'separator' },
-    mode('tun', 'تونل کل سیستم'), mode('proxy', 'پروکسی سیستم'), mode('dns', 'فقط DNS'),
+    mode('tun', tr('تونل کل سیستم')), mode('proxy', tr('پروکسی سیستم')), mode('dns', tr('فقط DNS')),
     { type: 'separator' },
-    { label: 'خروج', click: quit },
+    { label: tr('خروج'), click: quit },
   ]));
 }
 
@@ -708,16 +733,25 @@ async function quit() {
   app.quit();
 }
 
+const loadPage = (page) => win.loadFile(path.join(__dirname, 'ui', 'index.html'), { query: { lang: getLang(), ...(page && { page }) } }).catch(() => {});
+/** The window starts afresh in the new language, on the page where it was chosen; what a server could not do is said again. */
+function speak() {
+  setLang(data.settings.language);
+  library.revive(data, { all: true });
+  win.setTitle(tr('رها'));
+  loadPage('settings');
+}
+
 function createWindow() {
   win = new BrowserWindow({
-    width: 1080, height: 740, minWidth: 780, minHeight: 560, show: false, autoHideMenuBar: true, title: 'رها',
+    width: 1080, height: 740, minWidth: 780, minHeight: 560, show: false, autoHideMenuBar: true, title: tr('رها'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1415' : '#f2f5f5', icon: path.join(__dirname, 'ui', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   win.setMenu(null);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  loadPage();
   // The checks run on somebody's desktop: out of sight, and without taking the keyboard.
   if (argv.includes('--offscreen')) { win.setSkipTaskbar(true); win.setPosition(-6000, 100); win.showInactive(); }
   win.once('ready-to-show', () => { if (!argv.includes('--hidden') && !argv.includes('--offscreen')) win.show(); });
@@ -737,6 +771,7 @@ app.on('web-contents-created', (_e, c) => c.session.setPermissionRequestHandler(
 
 app.whenReady().then(async () => {
   nativeTheme.themeSource = data.settings.theme;
+  if (!data.settings.language) { setLang(guess(app.getPreferredSystemLanguages())); data.settings.language = getLang(); }
   afterUpdate();
   createWindow();
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'ui', 'tray-off.png')));

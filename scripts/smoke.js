@@ -35,6 +35,8 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   await new Promise((r) => sub.listen(0, '127.0.0.1', r));
   const port = await fx.freePort();
   const data = path.join(fx.dir, 'app');
+  // Whatever this computer speaks, the checks below read Persian.
+  fs.mkdirSync(data, { recursive: true }); fs.writeFileSync(path.join(data, 'data.json'), JSON.stringify({ settings: { language: 'fa' } }));
   const exe = packed || path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe');
   // The app pauses its live lists while another window covers it; the flag keeps that out of the test.
   const child = spawn(exe, [...(packed ? [] : [root]), `--data=${data}`, `--proxy-key=${key}`, `--remote-debugging-port=${port}`,

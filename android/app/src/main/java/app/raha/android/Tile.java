@@ -27,8 +27,10 @@ public final class Tile extends TileService {
     @Override public void onStartListening() {
         android.service.quicksettings.Tile t = getQsTile();
         if (t == null) return;
+        Lang.load(this);
+        t.setLabel(Lang.t("رها", "Raha"));
         t.setState(State.active() ? android.service.quicksettings.Tile.STATE_ACTIVE : android.service.quicksettings.Tile.STATE_INACTIVE);
-        if (Build.VERSION.SDK_INT >= 29) t.setSubtitle(State.active() ? State.name : "خاموش");
+        if (Build.VERSION.SDK_INT >= 29) t.setSubtitle(State.active() ? State.name : Lang.t("خاموش", "Off"));
         t.updateTile();
     }
 

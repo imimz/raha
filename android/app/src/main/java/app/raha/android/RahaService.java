@@ -80,6 +80,9 @@ public final class RahaService extends VpnService {
         if (s != null && s.tun != null && !s.protect(fd)) throw new IOException("protect failed");
     }
 
+    /** After a change of language; the channel keeps its old name until the next start. */
+    static void renew() { RahaService s = alive; if (s != null) s.refresh(); }
+
     static Runner running() {
         RahaService s = alive;
         return s == null ? null : s.runner;
@@ -87,10 +90,11 @@ public final class RahaService extends VpnService {
 
     @Override public void onCreate() {
         super.onCreate();
+        Lang.load(this);
         alive = this;
         NotificationManager m = getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "وضعیت VPN", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel ch = new NotificationChannel(CHANNEL, Lang.t("وضعیت VPN", "VPN status"), NotificationManager.IMPORTANCE_LOW);
             ch.setShowBadge(false);
             m.createNotificationChannel(ch);
         }
@@ -102,7 +106,7 @@ public final class RahaService extends VpnService {
             // Whether it still works is asked again now, not at the next regular check minutes later.
             if (c == null || !State.status.equals("on")) return;
             boolean asks = !State.mode.equals("dns"); // there no server is asked
-            if (n == null) answer(-1, NO_NETWORK); else if (!asks) answer(-1, "");
+            if (n == null) answer(-1, noNetwork()); else if (!asks) answer(-1, "");
             if (asks) check(ticket, n == null ? 20 : 2);
         };
         doze = new BroadcastReceiver() {
@@ -126,7 +130,7 @@ public final class RahaService extends VpnService {
     }
 
     /** Another VPN app took over, or the permission was withdrawn. */
-    @Override public void onRevoke() { if (!State.mode.equals("proxy")) halt("از بیرون رها قطع شد؛ شاید یک VPN دیگر روشن شده."); }
+    @Override public void onRevoke() { if (!State.mode.equals("proxy")) halt(Lang.t("از بیرون رها قطع شد؛ شاید یک VPN دیگر روشن شده.", "Disconnected from outside Raha; another VPN may have been turned on.")); }
 
     @Override public void onDestroy() {
         ticket++;
@@ -155,14 +159,14 @@ public final class RahaService extends VpnService {
             if (mine != ticket) return;
             try {
                 String text = Files.text(Files.run(this));
-                if (text.isEmpty()) throw new IOException("اول برنامه را باز کن و یک سرور انتخاب کن.");
+                if (text.isEmpty()) throw new IOException(Lang.t("اول برنامه را باز کن و یک سرور انتخاب کن.", "Open the app first and choose a server."));
                 JSONObject run = new JSONObject(text);
                 teardown();
                 State.name = run.optString("name");
                 State.mode = run.optString("mode", "tun");
                 State.proxyPort = run.optInt("proxyPort");
                 Runner r = new Runner(this, run);
-                r.onDeath = () -> retry(mine, "هسته‌ی Xray بسته شد.");
+                r.onDeath = () -> retry(mine, Lang.t("هسته‌ی Xray بسته شد.", "The Xray core stopped."));
                 runner = r;
                 r.start(new Phone());
                 if (mine != ticket) { teardown(); return; }
@@ -177,7 +181,7 @@ public final class RahaService extends VpnService {
                 State.log("start: " + e.getMessage());
                 if (mine != ticket) return;
                 teardown();
-                if (Cores.blame(this, String.valueOf(e.getMessage()))) { halt("هسته‌ی تازه‌ی sing-box روی این گوشی بالا نیامد؛ هسته‌ی قبلی برگشت."); State.push("coreBack", "sing-box"); return; }
+                if (Cores.blame(this, String.valueOf(e.getMessage()))) { halt(Lang.t("هسته‌ی تازه‌ی sing-box روی این گوشی بالا نیامد؛ هسته‌ی قبلی برگشت.", "The new sing-box core did not start on this phone; the previous one is back.")); State.push("coreBack", "sing-box"); return; }
                 if (retries > 0) retry(mine, message(e)); else halt(message(e));
             }
         });
@@ -185,7 +189,7 @@ public final class RahaService extends VpnService {
 
     private static String message(Throwable e) {
         String s = e.getMessage() == null ? e.toString() : e.getMessage();
-        return s.contains("address already in use") ? "پورت " + State.proxyPort + " را برنامه‌ی دیگری گرفته؛ در تنظیمات، بخش پروکسی، عددش را عوض کن." : s;
+        return s.contains("address already in use") ? Lang.t("پورت " + State.proxyPort + " را برنامه‌ی دیگری گرفته؛ در تنظیمات، بخش پروکسی، عددش را عوض کن.", "Another app is using port " + State.proxyPort + "; change the number in Settings, under Proxy.") : s;
     }
 
     private void retry(int mine, String why) {
@@ -198,7 +202,7 @@ public final class RahaService extends VpnService {
         try { clock.schedule(() -> { if (mine == ticket) begin(mine); }, wait, TimeUnit.SECONDS); } catch (Exception ended) { /* closing */ }
     }
 
-    private static final String NO_NETWORK = "گوشی به اینترنت وصل نیست.";
+    private static String noNetwork() { return Lang.t("گوشی به اینترنت وصل نیست.", "The phone is not connected to the internet."); }
     private volatile int asked; // only the newest row of checks goes on
 
     /** A connection that carries nothing is no success, so the server is asked, at once and then now and again. */
@@ -213,7 +217,7 @@ public final class RahaService extends VpnService {
                 int ms = r.delay("probe-in", Runner.USER, 8000);
                 if (ms < 0 && mine == ticket && turn == asked) ms = r.delay("probe-in", Runner.USER, 8000);
                 if (mine != ticket || turn != asked || !State.status.equals("on")) return;
-                String warning = ms > 0 ? "" : Networks.get(this).current() == null ? NO_NETWORK : r.run.optString("noAnswer");
+                String warning = ms > 0 ? "" : Networks.get(this).current() == null ? noNetwork() : r.run.optString("noAnswer");
                 answer(ms, warning);
                 check(mine, warning.isEmpty() ? 300 : 20);
             }, "check").start(), wait, TimeUnit.SECONDS);
@@ -315,23 +319,23 @@ public final class RahaService extends VpnService {
 
     private String title() {
         String name = State.name.isEmpty() ? "" : " · " + State.name;
-        if (!State.status.equals("on")) return (retries > 0 ? "قطع شد، در حال اتصال دوباره…" : "در حال اتصال…") + name;
-        String what = State.mode.equals("proxy") ? "پروکسی وصل است" : "وصل است";
-        return (State.warning.isEmpty() ? what : "وصل است، ولی جواب نمی‌آید") + name;
+        if (!State.status.equals("on")) return (retries > 0 ? Lang.t("قطع شد، در حال اتصال دوباره…", "Connection lost, connecting again…") : Lang.t("در حال اتصال…", "Connecting…")) + name;
+        String what = State.mode.equals("proxy") ? Lang.t("پروکسی وصل است", "The proxy is connected") : Lang.t("وصل است", "Connected");
+        return (State.warning.isEmpty() ? what : Lang.t("وصل است، ولی جواب نمی‌آید", "Connected, but there is no answer")) + name;
     }
 
     /** One line while folded: how fast it is right now. */
     private String details() {
         if (!State.status.equals("on")) return "";
         if (!State.warning.isEmpty()) return State.warning;
-        if (State.mode.equals("dns")) return "IP عوض نمی‌شود؛ فقط DNS از رها می‌گذرد.";
+        if (State.mode.equals("dns")) return Lang.t("IP عوض نمی‌شود؛ فقط DNS از رها می‌گذرد.", "Your IP stays the same; only DNS goes through Raha.");
         return "↓ " + size(speedDown) + "/s   ↑ " + size(speedUp) + "/s" + (State.delay > 0 ? "   " + State.delay + " ms" : "");
     }
 
     /** Unfolded there is one line more: what this connection has used. The marks keep the numbers in order inside a Persian line. */
     private String more() {
         if (!State.status.equals("on") || State.mode.equals("dns")) return details();
-        return details() + "\nمصرف: \u2066↓ " + size(lastDown) + "   ↑ " + size(lastUp) + "\u2069";
+        return details() + "\n" + Lang.t("مصرف", "Used") + ": \u2066↓ " + size(lastDown) + "   ↑ " + size(lastUp) + "\u2069";
     }
 
     static String size(double n) {
@@ -353,7 +357,7 @@ public final class RahaService extends VpnService {
         last = title + details;
         Notification.Builder b = builder().setOngoing(true).setContentTitle(title).setContentText(details)
                 .setStyle(new Notification.BigTextStyle().bigText(more()))
-                .addAction(new Notification.Action.Builder(null, "قطع", stop).build());
+                .addAction(new Notification.Action.Builder(null, Lang.t("قطع", "Disconnect"), stop).build());
         // How long it has been on; Android counts this by itself.
         boolean on = State.status.equals("on") && State.since > 0;
         b.setShowWhen(on).setUsesChronometer(on);
@@ -367,8 +371,8 @@ public final class RahaService extends VpnService {
         if (!State.listeners.isEmpty()) return;
         Intent i = new Intent(this, RahaService.class);
         PendingIntent again = Build.VERSION.SDK_INT >= 26 ? PendingIntent.getForegroundService(this, 3, i, PendingIntent.FLAG_IMMUTABLE) : PendingIntent.getService(this, 3, i, PendingIntent.FLAG_IMMUTABLE);
-        getSystemService(NotificationManager.class).notify(ENDED, builder().setAutoCancel(true).setContentTitle("قطع شد" + (State.name.isEmpty() ? "" : " · " + State.name)).setContentText(why)
-                .setStyle(new Notification.BigTextStyle().bigText(why)).addAction(new Notification.Action.Builder(null, "اتصال دوباره", again).build()).build());
+        getSystemService(NotificationManager.class).notify(ENDED, builder().setAutoCancel(true).setContentTitle(Lang.t("قطع شد", "Disconnected") + (State.name.isEmpty() ? "" : " · " + State.name)).setContentText(why)
+                .setStyle(new Notification.BigTextStyle().bigText(why)).addAction(new Notification.Action.Builder(null, Lang.t("اتصال دوباره", "Connect again"), again).build()).build());
     }
 
     // --- what the core asks of the phone ---
@@ -376,7 +380,7 @@ public final class RahaService extends VpnService {
     private final class Phone implements Host {
         @Override public int openTun(String options) throws Exception {
             JSONObject o = new JSONObject(options);
-            Builder b = new Builder().setSession("رها").setMtu(o.getInt("mtu")).setBlocking(false);
+            Builder b = new Builder().setSession(Lang.t("رها", "Raha")).setMtu(o.getInt("mtu")).setBlocking(false);
             if (Build.VERSION.SDK_INT >= 29) b.setMetered(false);
             each(o, "address", a -> b.addAddress(a.substring(0, a.indexOf('/')), Integer.parseInt(a.substring(a.indexOf('/') + 1))));
             each(o, "routes", a -> b.addRoute(a.substring(0, a.indexOf('/')), Integer.parseInt(a.substring(a.indexOf('/') + 1))));
@@ -390,7 +394,7 @@ public final class RahaService extends VpnService {
             if (n != null) b.setUnderlyingNetworks(new Network[]{n});
             b.setConfigureIntent(PendingIntent.getActivity(RahaService.this, 0, new Intent(RahaService.this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
             ParcelFileDescriptor fd = b.establish();
-            if (fd == null) throw new IOException("اجازه‌ی VPN داده نشده؛ برنامه را باز کن و دوباره وصل شو.");
+            if (fd == null) throw new IOException(Lang.t("اجازه‌ی VPN داده نشده؛ برنامه را باز کن و دوباره وصل شو.", "The VPN is not allowed yet; open the app and connect again."));
             tun = fd;
             return fd.getFd();
         }

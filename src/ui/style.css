@@ -18,7 +18,9 @@ p{margin:0}
 b{font-weight:650}
 .dim{color:var(--dim)}
 .ltr{direction:ltr;unicode-bidi:isolate}
-.ltr.cut{text-align:right}
+[dir=rtl] .ltr.cut{text-align:right}
+/* Drawn for Persian, where onward is to the left. */
+[dir=ltr] .i-next{transform:scaleX(-1)}
 bdi{unicode-bidi:isolate}
 main{scrollbar-color:var(--line) transparent}
 [hidden]{display:none!important}
@@ -129,6 +131,7 @@ input[type=radio],input[type=checkbox]{accent-color:var(--tunfield);width:17px;h
 .t{--c:var(--tun)}.d{--c:var(--dir)}
 /* Moved by the compositor: a background-position animation repaints every frame. */
 .pipe.live::after{content:"";position:absolute;inset:0 0 0 -68px;background:repeating-linear-gradient(90deg,transparent 0 22px,rgb(255 255 255/.42) 22px 34px);animation:flow 1.2s linear infinite;will-change:transform}
+[dir=ltr] .pipe.live::after{animation-direction:reverse}
 @keyframes flow{from{transform:translateX(68px)}to{transform:none}}
 .lane .to b{color:var(--c)}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
@@ -199,6 +202,7 @@ input[type=radio],input[type=checkbox]{accent-color:var(--tunfield);width:17px;h
 .fold{display:flex;align-items:center;gap:10px;text-align:start}
 .fold>svg{color:var(--dim);transition:transform .15s}
 .fold[aria-expanded=false]>svg{transform:rotate(90deg)}
+[dir=ltr] .fold[aria-expanded=false]>svg{transform:rotate(-90deg)}
 .via{font-weight:650;color:var(--c);min-width:62px}
 .note.ok{background:color-mix(in srgb,var(--tun) 14%,var(--bg))}
 .note{border-radius:13px;padding:10px 15px;background:color-mix(in srgb,var(--dir) 15%,var(--bg));display:flex;gap:12px;align-items:center}
@@ -239,6 +243,20 @@ summary .sub{font-weight:400;margin-inline-start:6px}
 
 /* adding servers */
 .adder{display:grid;gap:12px}
+.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.way{display:grid;justify-items:center;align-content:start;gap:2px;text-align:center;padding:16px 10px 13px;border-radius:15px;background:var(--field);border:1px solid var(--line);line-height:1.6;transition:border-color .12s,background .12s}
+.way svg.i{width:27px;height:27px;color:var(--tun);margin-bottom:5px}
+.way b{font-weight:700}
+.way small{color:var(--dim);font-size:12.5px}
+.way:hover:not(:disabled){border-color:var(--dim);background:var(--hover)}
+.way.main{background:var(--tunfield);border-color:transparent;color:#fff}
+.way.main svg.i,.way.main small{color:inherit}
+.way.main:hover:not(:disabled){background:var(--tunhi)}
+.or{display:flex;align-items:center;gap:12px;color:var(--dim);font-size:13px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.or:empty{gap:0}
+dialog.qr{width:min(400px,90vw)}
+dialog.qr canvas{display:block;width:100%;height:auto;border-radius:14px;margin:12px 0 10px}
 .adder .hint{min-height:22px;display:flex;align-items:center;gap:7px}
 .adder .hint.ok{color:var(--tun);font-weight:600}
 .adder .hint svg{width:16px;height:16px}

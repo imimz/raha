@@ -134,10 +134,10 @@ final class Runner {
             } catch (IOException e) { Thread.sleep(50); }
             try {
                 p.exitValue();
-                synchronized (first) { throw new IOException("هسته‌ی Xray بالا نیامد: " + first.toString().trim()); }
+                synchronized (first) { throw new IOException(Lang.t("هسته‌ی Xray بالا نیامد: ", "The Xray core did not start: ") + first.toString().trim()); }
             } catch (IllegalThreadStateException stillRunning) { /* wait on */ }
         }
-        throw new IOException("هسته‌ی Xray بالا نیامد");
+        throw new IOException(Lang.t("هسته‌ی Xray بالا نیامد", "The Xray core did not start"));
     }
 
     void stop() {

@@ -123,7 +123,7 @@ final class Cores {
             Core.version();
         } catch (LinkageError e) {
             drop(c, BOX, true);
-            throw new IllegalStateException("هسته‌ی تازه با این گوشی جور نبود؛ رها را کامل ببند و دوباره باز کن.");
+            throw new IllegalStateException(Lang.t("هسته‌ی تازه با این گوشی جور نبود؛ رها را کامل ببند و دوباره باز کن.", "The new core did not suit this phone; close Raha completely and open it again."));
         }
         risk(c, -1);
     }
@@ -161,11 +161,11 @@ final class Cores {
             Signature s = Signature.getInstance("SHA256withECDSA");
             s.initVerify(KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(Base64.decode(test(c).optString("key", BuildConfig.CORES_KEY), Base64.DEFAULT))));
             s.update(l[0].getBytes(StandardCharsets.UTF_8));
-            if (l.length != 2 || !s.verify(Base64.decode(l[1], Base64.DEFAULT))) throw new IOException("فهرست هسته‌ها امضای رها را ندارد");
+            if (l.length != 2 || !s.verify(Base64.decode(l[1], Base64.DEFAULT))) throw new IOException(Lang.t("فهرست هسته‌ها امضای رها را ندارد", "The list of cores does not have Raha’s signature"));
             JSONObject o = new JSONObject(l[0]);
-            if (o.getInt("api") != BuildConfig.CORE_API) throw new IOException("این هسته‌ها برای نسخه‌ی دیگری از رها هستند");
+            if (o.getInt("api") != BuildConfig.CORE_API) throw new IOException(Lang.t("این هسته‌ها برای نسخه‌ی دیگری از رها هستند", "These cores are for another version of Raha"));
             return o.getJSONObject("cores");
-        } catch (GeneralSecurityException | JSONException | IllegalArgumentException e) { throw new IOException("فهرست هسته‌ها سالم نیست"); }
+        } catch (GeneralSecurityException | JSONException | IllegalArgumentException e) { throw new IOException(Lang.t("فهرست هسته‌ها سالم نیست", "The list of cores is damaged")); }
     }
 
     private static File saved(Context c) { return new File(dir(c), "list.txt"); }
@@ -186,7 +186,7 @@ final class Cores {
         h.setReadTimeout(30000);
         h.setUseCaches(false);
         int code = h.getResponseCode();
-        if (code != 200) { h.disconnect(); throw new IOException("دانلود ناموفق بود (کد " + code + ")"); }
+        if (code != 200) { h.disconnect(); throw new IOException(Lang.t("دانلود ناموفق بود (کد ", "The download failed (code ") + code + ")"); }
         return h;
     }
 
@@ -222,19 +222,19 @@ final class Cores {
         JSONObject core = read(c, Files.text(saved(c))).getJSONObject(name);
         JSONObject f = file(core);
         String v = core.getString("version");
-        if (f == null || !v.matches(VERSION) || !newer(v, version(c, name))) throw new IOException("هسته‌ی تازه‌تری نیست");
+        if (f == null || !v.matches(VERSION) || !newer(v, version(c, name))) throw new IOException(Lang.t("هسته‌ی تازه‌تری نیست", "There is no newer core"));
         File to = new File(dir(c), fileName(name, v)), part = new File(to.getPath() + ".part");
         try {
             download(home(c) + to.getName() + ".gz", part, f.getLong("size"), f.getLong("gz"), f.getString("sha256"));
             // Android wants code that is loaded later to be unchangeable.
-            if (!part.setReadOnly() || !part.setExecutable(true, true) || !part.renameTo(to)) throw new IOException("نوشتن فایل ممکن نشد");
+            if (!part.setReadOnly() || !part.setExecutable(true, true) || !part.renameTo(to)) throw new IOException(Lang.t("نوشتن فایل ممکن نشد", "The file could not be written"));
             State.push("coreDownload", new JSONObject().put("trial", true));
             String wrong = name.equals(XRAY) ? tryXray(c, to, v) : tryBox(c, to, v);
             if (!wrong.isEmpty()) {
                 State.log("core " + name + " " + v + ": " + wrong);
                 prefs(c).edit().putString(name + ".bad", v).commit();
                 to.delete();
-                throw new IOException((name.equals(XRAY) ? "Xray " : "sing-box ") + v + " روی این گوشی درست کار نکرد؛ هسته‌ی قبلی سر جایش است");
+                throw new IOException((name.equals(XRAY) ? "Xray " : "sing-box ") + v + Lang.t(" روی این گوشی درست کار نکرد؛ هسته‌ی قبلی سر جایش است", " did not work properly on this phone; the previous core is still in place"));
             }
         } catch (Exception e) { part.delete(); throw e; }
         synchronized (Cores.class) {
@@ -249,7 +249,7 @@ final class Cores {
     }
 
     private static void download(String url, File to, long size, long gz, String sha256) throws Exception {
-        if (size > LARGEST) throw new IOException("فایل بیش از اندازه بزرگ است");
+        if (size > LARGEST) throw new IOException(Lang.t("فایل بیش از اندازه بزرگ است", "The file is too large"));
         dir(to).mkdirs();
         MessageDigest hash = MessageDigest.getInstance("SHA-256");
         HttpURLConnection h = open(url);
@@ -261,9 +261,9 @@ final class Cores {
             byte[] b = new byte[65536];
             long got = 0;
             for (int n; (n = in.read(b)) > 0; ) {
-                if (stop) throw new IOException("لغو شد");
+                if (stop) throw new IOException(Lang.t("لغو شد", "Cancelled"));
                 got += n;
-                if (got > size) throw new IOException("فایل دانلودشده سالم نیست");
+                if (got > size) throw new IOException(Lang.t("فایل دانلودشده سالم نیست", "The downloaded file is damaged"));
                 out.write(b, 0, n);
                 hash.update(b, 0, n);
                 if (System.currentTimeMillis() - seen[1] > 300) {
@@ -275,7 +275,7 @@ final class Cores {
         } finally { h.disconnect(); }
         StringBuilder hex = new StringBuilder();
         for (byte x : hash.digest()) hex.append(String.format("%02x", x));
-        if (!hex.toString().equalsIgnoreCase(sha256)) throw new IOException("فایل دانلودشده سالم نیست");
+        if (!hex.toString().equalsIgnoreCase(sha256)) throw new IOException(Lang.t("فایل دانلودشده سالم نیست", "The downloaded file is damaged"));
     }
     private static File dir(File f) { return f.getParentFile(); }
 

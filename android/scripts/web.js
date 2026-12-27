@@ -46,6 +46,6 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'app.js'), script);
 for (const f of ['index.html', 'style.css', 'old.js']) fs.copyFileSync(path.join(web, f), path.join(out, f));
-for (const d of ['fonts', 'logos']) fs.cpSync(path.join(root, 'src', 'ui', d), path.join(out, d), { recursive: true });
+for (const d of ['fonts', 'logos', 'vendor']) fs.cpSync(path.join(root, 'src', 'ui', d), path.join(out, d), { recursive: true });
 fs.copyFileSync(path.join(root, 'src', 'ui', 'icon.png'), path.join(out, 'icon.png'));
 console.log(`${out}: ${modules.size} modules, ${Math.round(script.length / 1024)} KB`);

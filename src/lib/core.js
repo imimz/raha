@@ -7,6 +7,7 @@ const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const { POWERSHELL } = require('./system');
+const { tr } = require('./lang');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // eslint-disable-next-line no-control-regex
@@ -44,7 +45,7 @@ async function freePorts(count) {
       if (ok) { held.push(udp); ports.push(port); promised.set(port, Date.now()); } else { udp.close(); jump = true; }
     }
   } finally { await Promise.all(held.map((s) => new Promise((r) => s.close(r)))); }
-  if (ports.length < count) throw new Error('پورت آزاد کافی در سیستم نیست');
+  if (ports.length < count) throw new Error(tr('پورت آزاد کافی در سیستم نیست'));
   return ports;
 }
 
@@ -59,12 +60,12 @@ function portFree(port, host = '127.0.0.1') {
 /** Turns the core's fatal messages into something a person can act on. */
 function explain(text) {
   const t = plain(text);
-  if (/access is denied|requires? (elevat|administrator|privilege)|operation not permitted/i.test(t)) return 'برای حالت تونل، برنامه باید با دسترسی مدیر (Administrator) اجرا شود.';
-  if (/address already in use|only one usage of each socket/i.test(t)) return 'پورت پروکسی را برنامه‌ی دیگری گرفته است. در تنظیمات پورت را عوض کنید.';
-  if (/configure tun interface|create tun|wintun/i.test(t)) return 'ساخت کارت شبکه‌ی مجازی ناموفق بود. اگر VPN دیگری روشن است، آن را ببندید و دوباره وصل شوید.';
-  if (/no available network interface|no route to internet/i.test(t)) return 'اینترنت سیستم وصل نیست.';
+  if (/access is denied|requires? (elevat|administrator|privilege)|operation not permitted/i.test(t)) return tr('برای حالت تونل، برنامه باید با دسترسی مدیر (Administrator) اجرا شود.');
+  if (/address already in use|only one usage of each socket/i.test(t)) return tr('پورت پروکسی را برنامه‌ی دیگری گرفته است. در تنظیمات پورت را عوض کنید.');
+  if (/configure tun interface|create tun|wintun/i.test(t)) return tr('ساخت کارت شبکه‌ی مجازی ناموفق بود. اگر VPN دیگری روشن است، آن را ببندید و دوباره وصل شوید.');
+  if (/no available network interface|no route to internet/i.test(t)) return tr('اینترنت سیستم وصل نیست.');
   const m = /FATAL\S*\s*(.*)$/m.exec(t);
-  return `هسته اجرا نشد: ${(m ? m[1] : t.trim().split('\n').pop() || 'دلیل نامشخص').slice(0, 220)}`;
+  return tr`هسته اجرا نشد: ${(m ? m[1] : t.trim().split('\n').pop() || tr('دلیل نامشخص')).slice(0, 220)}`;
 }
 
 /** One running sing-box process, controlled through its Clash API. */
@@ -143,7 +144,7 @@ class Core extends EventEmitter {
     const until = Date.now() + 20000;
     while (Date.now() < until) {
       if (ended) { fs.rmSync(this.configFile, { force: true }); throw new Error(this.explain()); }
-      if (this.child !== child) throw new Error('لغو شد');
+      if (this.child !== child) throw new Error(tr('لغو شد'));
       try { await this.probe(); } catch { await sleep(60); continue; }
       this.ready = true;
       // It has been read; servers' passwords need not lie around in a second place.
@@ -151,7 +152,7 @@ class Core extends EventEmitter {
       return;
     }
     await this.stop();
-    throw new Error('هسته در زمان مقرر آماده نشد');
+    throw new Error(tr('هسته در زمان مقرر آماده نشد'));
   }
 
   async stop() {
@@ -192,9 +193,9 @@ class XrayCore extends Core {
 
   // Xray nests its errors as "a > b > c"; the last part is the reason.
   explain() {
-    if (/ENOENT/.test(this.tail)) return 'فایل هسته‌ی Xray پیدا نشد. شاید آنتی‌ویروس آن را حذف کرده است.';
+    if (/ENOENT/.test(this.tail)) return tr('فایل هسته‌ی Xray پیدا نشد. شاید آنتی‌ویروس آن را حذف کرده است.');
     const line = this.tail.trim().split('\n').filter((l) => /fail|error|panic/i.test(l)).pop() || '';
-    return `هسته‌ی Xray از کار افتاد: ${(line.split(' > ').pop().trim() || 'دلیل نامشخص').slice(0, 220)}`;
+    return tr`هسته‌ی Xray از کار افتاد: ${(line.split(' > ').pop().trim() || tr('دلیل نامشخص')).slice(0, 220)}`;
   }
 
   /** @param {number[]} [ports] TCP ports that must answer before Xray counts as ready */

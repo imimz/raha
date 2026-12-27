@@ -11,10 +11,11 @@ const { Meter } = require('./meter');
 const { IPCONFIG } = require('./system');
 const { isXray } = require('./xray');
 const probe = require('./probe');
+const { tr } = require('./lang');
 
 const noAnswer = (servers) => (servers.length === 1 && servers[0].outbound.strictCert
-  ? 'سرور جواب نمی‌دهد. این کانفیگ گواهی نامعتبر را مجاز کرده، ولی Xray دیگر این گزینه را ندارد. از صاحب سرور کانفیگ تازه بگیرید.'
-  : 'هسته روشن است ولی سرور جواب نمی‌دهد. سرور دیگری را امتحان کنید.');
+  ? tr('سرور جواب نمی‌دهد. این کانفیگ گواهی نامعتبر را مجاز کرده، ولی Xray دیگر این گزینه را ندارد. از صاحب سرور کانفیگ تازه بگیرید.')
+  : tr('هسته روشن است ولی سرور جواب نمی‌دهد. سرور دیگری را امتحان کنید.'));
 
 class Engine extends EventEmitter {
   /**
@@ -154,12 +155,12 @@ class Engine extends EventEmitter {
     const usable = servers.filter((x) => x.outbound);
     if (settings.selected !== 'auto') {
       const one = servers.find((x) => x.id === settings.selected);
-      if (!one) throw Object.assign(new Error('اول یک سرور انتخاب کنید.'), { code: 'NO_SERVER' });
-      if (!one.outbound) throw new Error(one.unsupported || 'این سرور پشتیبانی نمی‌شود');
+      if (!one) throw Object.assign(new Error(tr('اول یک سرور انتخاب کنید.')), { code: 'NO_SERVER' });
+      if (!one.outbound) throw new Error(one.unsupported || tr('این سرور پشتیبانی نمی‌شود'));
       return [one];
     }
     const good = await dropInvalid(usable, this.bench());
-    if (!good.length) throw new Error('هیچ سرور قابل استفاده‌ای در فهرست نیست.');
+    if (!good.length) throw new Error(tr('هیچ سرور قابل استفاده‌ای در فهرست نیست.'));
     return good;
   }
 
@@ -169,7 +170,7 @@ class Engine extends EventEmitter {
     try {
       const { settings, servers, warp } = this.getState();
       const tun = settings.mode === 'tun' || settings.mode === 'dns';
-      if (tun && !this.isAdmin()) throw Object.assign(new Error('این حالت به دسترسی مدیر نیاز دارد.'), { code: 'NEED_ADMIN' });
+      if (tun && !this.isAdmin()) throw Object.assign(new Error(tr('این حالت به دسترسی مدیر نیاز دارد.')), { code: 'NEED_ADMIN' });
       const chosen = await this.pickServers(settings, servers);
       await this.teardown({ keepProxy: settings.mode === 'proxy' });
       if (stale()) return;
@@ -239,7 +240,7 @@ class Engine extends EventEmitter {
     // Kill switch: the system proxy keeps pointing at the dead port, so nothing leaks out.
     const hold = dropped && settings.killSwitch && settings.mode === 'proxy';
     await this.teardown({ keepProxy: hold });
-    this.setState({ status: 'error', code, blocked: hold, error: hold ? `${why} اینترنت برنامه‌ها عمداً بسته مانده؛ برای باز شدن، «قطع» را بزنید.` : why });
+    this.setState({ status: 'error', code, blocked: hold, error: hold ? tr`${why} اینترنت برنامه‌ها عمداً بسته مانده؛ برای باز شدن، «قطع» را بزنید.` : why });
   }
 
   onCrash(core, why) {

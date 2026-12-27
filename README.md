@@ -4,7 +4,9 @@
 
 <h1 align="center">رها</h1>
 
-<p align="center">کلاینت V2Ray، WireGuard و WARP برای ویندوز ۱۰ و ۱۱ و اندروید ۷ به بالا، بر پایه‌ی هسته‌های sing-box 1.14 و Xray 26.12. رایگان و متن‌باز.</p>
+<p align="center">کلاینت V2Ray، WireGuard و WARP برای ویندوز ۱۰ و ۱۱ و اندروید ۷ به بالا، بر پایه‌ی هسته‌های sing-box 1.14 و Xray 26.12. رایگان و متن‌باز، به فارسی و انگلیسی.</p>
+
+<p align="center" dir="ltr">A free, open-source V2Ray, WireGuard and WARP client for Windows 10/11 and Android 7+, in English and Persian.</p>
 
 <p align="center">
 <a href="https://github.com/imimz/raha/releases/download/v1.14.0/Raha-Setup-1.14.0.exe"><img height="36" alt="دانلود برای ویندوز" src="https://img.shields.io/badge/Windows-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8%2BPC9zdmc%2B"></a>
@@ -22,7 +24,7 @@
 
 ## شروع
 
-1. برنامه را باز کن و در «سرورها» لینک ساب یا کانفیگت را بچسبان.
+1. لینک ساب یا کانفیگت را کپی کن، در «سرورها» «افزودن کانفیگ» و بعد «از کلیپ‌بورد» را بزن. کد QR هم می‌شود: از روی صفحه، از عکس، یا در اندروید با دوربین.
 2. یک سرور انتخاب کن (یا «خودکار») و در «خانه» دکمه‌ی اتصال را بزن.
 
 ### فقط استیم از VPN، بقیه با IP خودت
@@ -39,6 +41,14 @@
 ### کلش و بازی‌های گوگل پلی از VPN
 
 در «تونل برنامه‌ها» از «افزودن برنامه»، «بازی‌های گوگل پلی» را اضافه کن. بازی داخل شبیه‌ساز (`crosvm.exe`) اجرا می‌شود، نه در خود پنجره‌ی Google Play Games؛ برای همین رها کل پوشه‌ی برنامه را انتخاب می‌کند. بازی اگر باز بود، یک بار ببند و باز کن.
+
+### کد QR
+
+کنار هر سرور یا ساب (در اندروید داخل منوی سه‌نقطه‌اش) «نمایش QR» را بزن تا مثلاً با رهای گوشی اسکنش کنی. هر کس کد را داشته باشد، می‌تواند از سرور استفاده کند. خواندن و ساختن کد داخل خود دستگاه انجام می‌شود و هیچ عکسی جایی فرستاده نمی‌شود.
+
+### زبان
+
+در «تنظیمات»، «زبان / Language» را عوض کن. بار اول رها زبان را از خود دستگاه تشخیص می‌دهد.
 
 ### پرچم سرورها
 
@@ -85,6 +95,7 @@
 - **برنامه‌ها:** «فقط این‌ها» مثلاً فقط یک بازی را از VPN می‌برد؛ «همه به‌جز این‌ها» مثلاً برنامه‌ی بانک را بیرون می‌گذارد.
 - **پروکسی:** VPN گوشی روشن نمی‌شود و اجازه‌ی VPN هم نمی‌خواهد. فقط برنامه‌ای که پروکسی `127.0.0.1:2080` (SOCKS5 یا HTTP) را داخلش بگذاری از سرور می‌رود. دکمه‌ی «وصل کردن تلگرام» همین را در تلگرام می‌گذارد. تا رها روشن است کار می‌کند؛ پروکسی رمز ندارد و برنامه‌های دیگر همین گوشی هم می‌توانند از آن استفاده کنند.
 - **سرورها و ساب‌ها** مثل ویندوز کار می‌کنند. فایل پشتیبان رهای ویندوز را هم می‌خواند (تنظیمات ← پشتیبان).
+- **اسکن QR** با دوربین گوشی است و اندروید فقط همان وقت اجازه‌ی دوربین را می‌خواهد. با بستن صفحه‌ی اسکن، دوربین خاموش می‌شود.
 - **فقط DNS** فقط پرسش‌های DNS را از خودش رد می‌کند و IP عوض نمی‌شود.
 - **دکمه‌ی بالای گوشی:** در نوار تنظیمات سریع، کنار وای‌فای، با یک لمس وصل و قطع می‌کند. در اندروید ۱۳ به بالا رها خودش یک بار پیشنهادش می‌دهد و فقط «افزودن» را می‌زنی. در نسخه‌های قدیمی‌تر باید از «ویرایش» همان نوار اضافه‌اش کنی.
 - **اعلان بالای گوشی:** سرعت دانلود و آپلود، حجم مصرف‌شده، پینگ و مدت اتصال را نشان می‌دهد. اگر اینترنت یا سرور قطع شود همان‌جا می‌گوید.
@@ -128,6 +139,8 @@ The project path must be short (Windows' 260-character limit) for `npm run dist`
 | `src/lib/sites.js` | the user's site rules, and the proxy script for browsers |
 | `src/lib/updates.js` | rule files and checksum-verified core updates |
 | `src/main.js`, `src/ui/` | Electron shell and interface |
+| `src/lib/lang.js`, `src/lib/lang/` | the languages: Persian texts are the keys, `en.js` holds the English; `test/lang.test.js` finds texts without one |
+| `src/ui/qr.js` | reads and draws QR codes, on Windows and Android |
 | `scripts/smoke.js` | drives the real app and takes screenshots |
 | `scripts/update-test.js` | a real update from start to end, with test builds under another name |
 | `scripts/get-cores.js` | downloads the two cores into `resources/core` |
@@ -158,3 +171,5 @@ The app can take a newer sing-box or Xray without a new version of Raha. Once a 
 Raha is free software under the [GNU GPL v3](LICENSE).
 
 sing-box is licensed under GPLv3 (unmodified, https://github.com/SagerNet/sing-box) and Xray-core (unmodified, https://github.com/XTLS/Xray-core) under MPL-2.0; both licences ship next to the binaries in `resources/core`. The Android app contains the same versions, built from source.
+
+QR codes are read with [jsQR](https://github.com/cozmo/jsQR) 1.4.0 (Apache-2.0) and drawn with [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4 (MIT); both are in `src/ui/vendor`, unmodified.

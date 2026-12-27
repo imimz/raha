@@ -4,6 +4,7 @@
 // The format is that of Xray 26.12: flat "settings", masks in "finalmask", no "allowInsecure".
 
 const net = require('net');
+const { tr } = require('./lang');
 
 /** The link is fine, but no core here can use it. */
 class Unsupported extends Error {}
@@ -25,7 +26,7 @@ const needsXray = (net, encryption, finalmask, tlsExtras) => !!finalmask || !!tl
 function json(text, what) {
   if (!text) return undefined;
   if (typeof text === 'object') return text;
-  try { return JSON.parse(text); } catch { throw new Error(`بخش ${what} در لینک خراب است`); }
+  try { return JSON.parse(text); } catch { throw new Error(tr`بخش ${what} در لینک خراب است`); }
 }
 
 // What a link or subscription must never decide: "masterKeyLog" makes Xray write a file anywhere on
@@ -47,11 +48,11 @@ function eachDownload(extra, fn) {
 
 function streamSettings(p, server) {
   const network = NETWORK[String(p.type || 'tcp').toLowerCase()];
-  if (!network) throw new Unsupported(`ترابرد ${p.type} پشتیبانی نمی‌شود`);
+  if (!network) throw new Unsupported(tr`ترابرد ${p.type} پشتیبانی نمی‌شود`);
   const s = { network, security: p.security || 'none' };
   const sni = p.sni || p.peer || p.host || server;
   if (s.security === 'reality') {
-    if (!p.pbk) throw new Error('کلید عمومی Reality در لینک نیست');
+    if (!p.pbk) throw new Error(tr('کلید عمومی Reality در لینک نیست'));
     s.realitySettings = { serverName: sni, fingerprint: p.fp || 'chrome', password: p.pbk, shortId: p.sid || '', spiderX: p.spx || '/' };
     if (p.pqv) s.realitySettings.mldsa65Verify = p.pqv;
   } else if (s.security === 'tls') {
@@ -60,7 +61,7 @@ function streamSettings(p, server) {
     if (p.ech) s.tlsSettings.echConfigList = p.ech;
     if (p.pcs) s.tlsSettings.pinnedPeerCertSha256 = p.pcs;
     if (p.vcn) s.tlsSettings.verifyPeerCertByName = p.vcn;
-  } else if (s.security !== 'none') throw new Error(`امنیت ${s.security} پشتیبانی نمی‌شود`);
+  } else if (s.security !== 'none') throw new Error(tr`امنیت ${s.security} پشتیبانی نمی‌شود`);
 
   if (p.fm) s.finalmask = json(p.fm, 'finalmask');
   const path = p.path || '/';
@@ -99,7 +100,7 @@ function buildXray(protocol, { server, port, cred, params: p }) {
   if (protocol === 'vmess') settings.security = !p.scy || /^(none|zero)$/.test(p.scy) ? 'auto' : p.scy; // new servers refuse the other two
   const stream = streamSettings(p, server);
   const open = stream.security === 'none' && (protocol === 'trojan' || (protocol === 'vless' && settings.encryption === 'none'));
-  if (open && !isPrivate(server)) throw new Unsupported('این کانفیگ رمزنگاری ندارد و Xray به چنین سروری وصل نمی‌شود؛ TLS یا Reality لازم است');
+  if (open && !isPrivate(server)) throw new Unsupported(tr('این کانفیگ رمزنگاری ندارد و Xray به چنین سروری وصل نمی‌شود؛ TLS یا Reality لازم است'));
   return {
     engine: 'xray', type: protocol, server, server_port: port, network: stream.network,
     secure: stream.security !== 'none' || protocol === 'vmess' || (protocol === 'vless' && settings.encryption !== 'none'),
@@ -122,7 +123,7 @@ const FRAGMENT = { type: 'fragment', settings: { packets: 'tlshello', length: '1
  */
 function buildXrayConfig({ servers, ports, dialPort, secret, fragment = 'off', logLevel = 'warn' }) {
   const outbounds = servers.map((s, i) => {
-    if (!PROTOCOLS.includes(s.outbound.xray?.protocol)) throw new Error('این سرور پشتیبانی نمی‌شود');
+    if (!PROTOCOLS.includes(s.outbound.xray?.protocol)) throw new Error(tr('این سرور پشتیبانی نمی‌شود'));
     const o = withoutLocal(s.outbound.xray);
     const st = o.streamSettings;
     if (fragment !== 'off' && st.security !== 'none' && st.network !== 'mkcp') {

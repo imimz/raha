@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { ps } = require('./sysproxy');
+const { tr } = require('./lang');
 
 /** Programs that are running now, one row per executable. */
 async function runningApps() {
@@ -67,7 +68,7 @@ const PLAY_NAME = 'بازی‌های گوگل پلی';
 const playGamesRoot = (p) => /^.*?\\Google\\Play Games(?=\\|$)/i.exec(p)?.[0] || '';
 const playGames = (dirs = [process.env.ProgramW6432, process.env.ProgramFiles]) => dirs.filter(Boolean).map((d) => path.win32.join(d, 'Google', 'Play Games'))
   .find((d) => fs.existsSync(path.win32.join(d, 'current', 'emulator', 'crosvm.exe'))) || '';
-const wholeProgram = (a) => { const root = playGamesRoot(a.path); return root ? { ...a, name: PLAY_NAME, path: root, folder: true } : a; };
+const wholeProgram = (a) => { const root = playGamesRoot(a.path); return root ? { ...a, name: tr(PLAY_NAME), path: root, folder: true } : a; };
 
 const rank = (a) => (a.window ? 2 : a.running ? 1 : 0);
 

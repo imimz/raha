@@ -30,7 +30,7 @@ final class Installer {
     static void run(Context c, String url, long size, String sha256) throws Exception {
         // A test build may also take its update from the computer the emulator runs on.
         boolean test = (c.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0 && url.startsWith("http://10.0.2.2:");
-        if (!test && !url.startsWith("https://github.com/imimz/raha/releases/")) throw new IOException("نشانی نامعتبر");
+        if (!test && !url.startsWith("https://github.com/imimz/raha/releases/")) throw new IOException(Lang.t("نشانی نامعتبر", "The address is not valid"));
         stop = false;
         File f = new File(c.getCacheDir(), "update.apk");
         MessageDigest hash = MessageDigest.getInstance("SHA-256");
@@ -38,16 +38,16 @@ final class Installer {
         try {
             h.setConnectTimeout(20000);
             h.setReadTimeout(30000);
-            if (h.getResponseCode() != 200) throw new IOException("دانلود ناموفق بود (کد " + h.getResponseCode() + ")");
+            if (h.getResponseCode() != 200) throw new IOException(Lang.t("دانلود ناموفق بود (کد ", "The download failed (code ") + h.getResponseCode() + ")");
             try (InputStream in = h.getInputStream(); OutputStream out = new FileOutputStream(f)) {
                 byte[] b = new byte[65536];
                 long got = 0, told = 0;
                 for (int n; (n = in.read(b)) > 0; ) {
-                    if (stop) throw new IOException("لغو شد");
+                    if (stop) throw new IOException(Lang.t("لغو شد", "Cancelled"));
                     out.write(b, 0, n);
                     hash.update(b, 0, n);
                     got += n;
-                    if (got > 400L << 20) throw new IOException("فایل بیش از اندازه بزرگ است");
+                    if (got > 400L << 20) throw new IOException(Lang.t("فایل بیش از اندازه بزرگ است", "The file is too large"));
                     if (System.currentTimeMillis() - told > 300) {
                         told = System.currentTimeMillis();
                         State.push("download", new JSONObject().put("got", got).put("size", size > 0 ? size : h.getContentLengthLong()));
@@ -56,7 +56,7 @@ final class Installer {
             }
             StringBuilder hex = new StringBuilder();
             for (byte x : hash.digest()) hex.append(String.format("%02x", x));
-            if (!hex.toString().equalsIgnoreCase(sha256)) throw new IOException("فایل دانلودشده سالم نیست؛ نصب نشد");
+            if (!hex.toString().equalsIgnoreCase(sha256)) throw new IOException(Lang.t("فایل دانلودشده سالم نیست؛ نصب نشد", "The downloaded file is damaged; it was not installed"));
             install(c, f); // the app is ended while it is replaced; Boot brings the VPN back if it was on
         } finally {
             h.disconnect();

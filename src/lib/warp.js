@@ -1,5 +1,6 @@
 'use strict';
 const { generateKeys, wgPing } = require('./wg');
+const { tr } = require('./lang');
 
 const API = 'https://api.cloudflareclient.com/v0a4005';
 const HEADERS = {
@@ -16,10 +17,10 @@ async function call(fetchFn, base, method, path, body, token) {
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000),
     });
   } catch {
-    throw new Error('سرور ثبت‌نام Cloudflare در دسترس نیست. اول به یک سرور وصل شوید و دوباره بزنید.');
+    throw new Error(tr('سرور ثبت‌نام Cloudflare در دسترس نیست. اول به یک سرور وصل شوید و دوباره بزنید.'));
   }
   const j = await res.json().catch(() => null);
-  if (!res.ok || !j) throw new Error(j?.errors?.[0]?.message || `پاسخ نامعتبر از Cloudflare (کد ${res.status})`);
+  if (!res.ok || !j) throw new Error(j?.errors?.[0]?.message || tr`پاسخ نامعتبر از Cloudflare (کد ${res.status})`);
   return j.result || j;
 }
 
@@ -31,7 +32,7 @@ async function register(fetchFn, base = API, keys = generateKeys()) {
   });
   const peer = r.config?.peers?.[0];
   const addr = r.config?.interface?.addresses;
-  if (!peer?.public_key || !addr?.v4) throw new Error('پاسخ Cloudflare ناقص بود');
+  if (!peer?.public_key || !addr?.v4) throw new Error(tr('پاسخ Cloudflare ناقص بود'));
   return {
     id: r.id, token: r.token, privateKey: keys.privateKey, peerKey: peer.public_key,
     addresses: [`${addr.v4}/32`, ...(addr.v6 ? [`${addr.v6}/128`] : [])],

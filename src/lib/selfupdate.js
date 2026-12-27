@@ -7,6 +7,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { POWERSHELL } = require('./system');
 const { newer, readBody } = require('./updates');
+const { tr } = require('./lang');
 
 const HOME = 'https://github.com/imimz/raha/releases';
 const LINE = /^([0-9a-f]{64})\s+\*?(Raha-(Setup|Portable)-(\d+\.\d+\.\d+)\.exe)$/;
@@ -27,10 +28,10 @@ function kindOf({ packaged, exe, portable }) {
  */
 async function latest(fetchFn, kind, { home = HOME } = {}) {
   const res = await fetchFn(`${home}/latest/download/SHA256SUMS.txt`);
-  if (!res.ok) throw new Error(`گیت‌هاب جواب درستی نداد (کد ${res.status})`);
+  if (!res.ok) throw new Error(tr`گیت‌هاب جواب درستی نداد (کد ${res.status})`);
   const all = (await readBody(res, 1e5)).toString('utf8').split(/\r?\n/).map((l) => LINE.exec(l.trim())).filter(Boolean);
   const m = all.find((x) => x[3].toLowerCase() === (kind || 'setup'));
-  if (!m) throw new Error('فایل نسخه‌ی تازه در گیت‌هاب پیدا نشد');
+  if (!m) throw new Error(tr('فایل نسخه‌ی تازه در گیت‌هاب پیدا نشد'));
   const url = `${home}/download/v${m[4]}/${m[2]}`;
   const size = await fetchFn(url, { method: 'HEAD' }).then((r) => (r.ok ? Number(r.headers.get('content-length')) || 0 : 0), () => 0);
   return { version: m[4], name: m[2], sha256: m[1], url, size };
@@ -57,7 +58,7 @@ async function download(fetchFn, { url, sha256, size = 0 }, file, { signal, onPr
       try {
         alive();
         const res = await Promise.race([fetchFn(url, { headers: got ? { Range: `bytes=${got}-` } : {}, signal: signal ? AbortSignal.any([signal, quiet.signal]) : quiet.signal }), stalled]);
-        if (![200, 206].includes(res.status)) throw Object.assign(new Error(`دانلود ناموفق بود (کد ${res.status})`), { final: res.status === 404 });
+        if (![200, 206].includes(res.status)) throw Object.assign(new Error(tr`دانلود ناموفق بود (کد ${res.status})`), { final: res.status === 404 });
         if (res.status === 200 && got) { got = 0; hash = crypto.createHash('sha256'); await out.truncate(0); }
         if (res.status === 206 && !(res.headers.get('content-range') || '').startsWith(`bytes ${got}-`)) throw new Error('wrong part');
         const rest = Number(res.headers.get('content-length')) || 0;
@@ -66,7 +67,7 @@ async function download(fetchFn, { url, sha256, size = 0 }, file, { signal, onPr
         for (;;) {
           const { done: end, value } = await Promise.race([reader.read(), stalled]);
           if (end) break;
-          if (got + value.length > max) throw Object.assign(new Error('فایل نسخه‌ی تازه بیش از اندازه بزرگ است'), { final: true });
+          if (got + value.length > max) throw Object.assign(new Error(tr('فایل نسخه‌ی تازه بیش از اندازه بزرگ است')), { final: true });
           await out.write(value, 0, value.length, got);
           hash.update(value); got += value.length;
           alive(); onProgress(got, total);
@@ -77,11 +78,11 @@ async function download(fetchFn, { url, sha256, size = 0 }, file, { signal, onPr
         reader?.cancel().catch(() => {});
         if (signal?.aborted || e.final || /^E[A-Z]+$/.test(e.code || '')) throw e; // cancelled, or the disk is full
         failed = got - before > 65536 ? 0 : failed + 1; // a trickle is no progress, or it would never end
-        if (failed >= tries) throw new Error('دانلود نیمه‌کاره ماند؛ اینترنت را بررسی و دوباره امتحان کن');
+        if (failed >= tries) throw new Error(tr('دانلود نیمه‌کاره ماند؛ اینترنت را بررسی و دوباره امتحان کن'));
         await wait(pause);
       } finally { clearTimeout(timer); }
     }
-    if (hash.digest('hex') !== sha256) throw new Error('فایل دانلودشده با فایل منتشرشده یکی نیست؛ نصب نشد');
+    if (hash.digest('hex') !== sha256) throw new Error(tr('فایل دانلودشده با فایل منتشرشده یکی نیست؛ نصب نشد'));
     await out.close();
   } catch (e) {
     await out.close().catch(() => {});
@@ -94,7 +95,7 @@ async function download(fetchFn, { url, sha256, size = 0 }, file, { signal, onPr
 function checkSpace(dir) {
   let free = Infinity;
   try { const s = fs.statfsSync(dir); free = s.bavail * s.bsize; } catch { /* not told */ }
-  if (free < NEEDS) throw new Error('جا روی دیسک کم است؛ حدود ۸۰۰ مگابایت آزاد کن');
+  if (free < NEEDS) throw new Error(tr('جا روی دیسک کم است؛ حدود ۸۰۰ مگابایت آزاد کن'));
 }
 
 // Values arrive as environment variables, so that no path can be read as a command.
@@ -126,7 +127,7 @@ function handOver({ kind, file, app, dir, args = [], pid = process.pid }) {
   const env = { ...process.env, RAHA_UP_SHELL: POWERSHELL, RAHA_UP_DO: SCRIPTS[kind].replace(/\n/g, ''), RAHA_UP_PID: String(pid), RAHA_UP_FILE: file, RAHA_UP_APP: app, RAHA_UP_ARGS: args.map(quote).join(' '), RAHA_UP_SETUP: `/S --updated /D=${dir}` };
   return new Promise((resolve, reject) => {
     execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', LAUNCH], { windowsHide: true, env, cwd: path.dirname(POWERSHELL), timeout: 30000 },
-      (e) => (e ? reject(new Error('نصب شروع نشد؛ PowerShell ویندوز در دسترس نیست')) : resolve()));
+      (e) => (e ? reject(new Error(tr('نصب شروع نشد؛ PowerShell ویندوز در دسترس نیست'))) : resolve()));
   });
 }
 

@@ -22,7 +22,7 @@ final class Files {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] b = new byte[65536];
         for (int n; (n = in.read(b)) > 0; ) {
-            if (out.size() + n > max) throw new IOException("پاسخ سرور بیش از اندازه بزرگ است");
+            if (out.size() + n > max) throw new IOException(Lang.t("پاسخ سرور بیش از اندازه بزرگ است", "The server’s answer is too large"));
             out.write(b, 0, n);
         }
         return out.toByteArray();
@@ -43,7 +43,7 @@ final class Files {
             out.write(content);
             out.getFD().sync();
         }
-        if (!next.renameTo(f)) throw new IOException("نوشتن فایل ممکن نشد");
+        if (!next.renameTo(f)) throw new IOException(Lang.t("نوشتن فایل ممکن نشد", "The file could not be written"));
     }
 
     static void write(File f, String s) throws IOException { write(f, s.getBytes(StandardCharsets.UTF_8)); }

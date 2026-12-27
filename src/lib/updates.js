@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { TAR } = require('./system');
+const { tr } = require('./lang');
 
 const RULES = {
   'geosite-ir': 'https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/rule-set/geosite-ir.srs',
@@ -26,7 +27,7 @@ async function readBody(res, max) {
   let size = 0;
   for await (const part of res.body || []) {
     size += part.length;
-    if (size > max) throw new Error('پاسخ سرور بیش از اندازه بزرگ است');
+    if (size > max) throw new Error(tr('پاسخ سرور بیش از اندازه بزرگ است'));
     parts.push(part);
   }
   return Buffer.concat(parts);
@@ -34,7 +35,7 @@ async function readBody(res, max) {
 
 async function download(fetchFn, url, max = 200e6) {
   const res = await fetchFn(url, { signal: AbortSignal.timeout(300000) });
-  if (!res.ok) throw new Error(`دانلود ناموفق بود (کد ${res.status})`);
+  if (!res.ok) throw new Error(tr`دانلود ناموفق بود (کد ${res.status})`);
   return readBody(res, max);
 }
 
@@ -45,12 +46,12 @@ async function updateRules(fetchFn, dir, { rules = RULES, check } = {}) {
   await Promise.all(Object.entries(rules).map(async ([tag, url]) => {
     const buf = await download(fetchFn, url);
     // "SRS" is the magic of a compiled rule-set; anything else is an error page.
-    if (buf.subarray(0, 3).toString('latin1') !== 'SRS') throw new Error('فایل قوانین دریافتی سالم نیست');
+    if (buf.subarray(0, 3).toString('latin1') !== 'SRS') throw new Error(tr('فایل قوانین دریافتی سالم نیست'));
     fresh[tag] = path.join(dir, `${tag}.srs.tmp`);
     fs.writeFileSync(fresh[tag], buf);
   }));
   try {
-    if (check && await check(fresh)) throw new Error('هسته فایل قوانین تازه را نمی‌خواند؛ فایل‌های قبلی ماندند');
+    if (check && await check(fresh)) throw new Error(tr('هسته فایل قوانین تازه را نمی‌خواند؛ فایل‌های قبلی ماندند'));
     for (const f of Object.values(fresh)) fs.renameSync(f, f.slice(0, -4));
   } finally { for (const f of Object.values(fresh)) fs.rmSync(f, { force: true }); }
 }
@@ -77,16 +78,16 @@ async function latestCore(fetchFn, kind = 'sing-box', api = CORES[kind].api) {
   const j = JSON.parse((await download(fetchFn, api)).toString('utf8'));
   const version = String(j.tag_name || '').replace(/^v/, '');
   const asset = (j.assets || []).find((a) => a.name === CORES[kind].asset(version));
-  if (!asset) throw new Error('فایل ویندوزی نسخه‌ی تازه پیدا نشد');
+  if (!asset) throw new Error(tr('فایل ویندوزی نسخه‌ی تازه پیدا نشد'));
   return { kind, version, url: asset.browser_download_url, digest: asset.digest || '', size: asset.size };
 }
 
 /** Installs a core only if its checksum matches and it accepts the current configuration. */
 async function installCore(fetchFn, release, { targetDir, workDir, sampleConfig }) {
   const core = CORES[release.kind || 'sing-box'];
-  if (!/^sha256:[0-9a-f]{64}$/.test(release.digest)) throw new Error('امضای فایل هسته در گیت‌هاب نیست؛ نصب نشد');
+  if (!/^sha256:[0-9a-f]{64}$/.test(release.digest)) throw new Error(tr('امضای فایل هسته در گیت‌هاب نیست؛ نصب نشد'));
   const buf = await download(fetchFn, release.url);
-  if (`sha256:${crypto.createHash('sha256').update(buf).digest('hex')}` !== release.digest) throw new Error('فایل دانلودشده با امضای رسمی نمی‌خواند؛ نصب نشد');
+  if (`sha256:${crypto.createHash('sha256').update(buf).digest('hex')}` !== release.digest) throw new Error(tr('فایل دانلودشده با امضای رسمی نمی‌خواند؛ نصب نشد'));
   const tmp = fs.mkdtempSync(path.join(workDir, 'core-'));
   try {
     fs.writeFileSync(path.join(tmp, 'c.zip'), buf);
@@ -96,10 +97,10 @@ async function installCore(fetchFn, release, { targetDir, workDir, sampleConfig 
     const top = path.join(tmp, 'x');
     const src = fs.existsSync(path.join(top, core.exe)) ? top : path.join(top, fs.readdirSync(top)[0]);
     const exe = path.join(src, core.exe);
-    if (await coreVersion(exe) !== release.version) throw new Error('نسخه‌ی هسته‌ی دانلودشده درست نیست');
+    if (await coreVersion(exe) !== release.version) throw new Error(tr('نسخه‌ی هسته‌ی دانلودشده درست نیست'));
     if (sampleConfig) {
       fs.writeFileSync(path.join(tmp, 'c.json'), JSON.stringify(sampleConfig));
-      await run(exe, [...core.check, path.join(tmp, 'c.json')]).catch(() => { throw new Error('هسته‌ی تازه با تنظیمات این برنامه سازگار نیست؛ هسته‌ی فعلی ماند'); });
+      await run(exe, [...core.check, path.join(tmp, 'c.json')]).catch(() => { throw new Error(tr('هسته‌ی تازه با تنظیمات این برنامه سازگار نیست؛ هسته‌ی فعلی ماند')); });
     }
     fs.mkdirSync(targetDir, { recursive: true });
     // Xray's geo databases and wintun are not used here: routing and the tunnel are sing-box's job.
