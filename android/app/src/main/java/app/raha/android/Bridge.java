@@ -42,7 +42,6 @@ import java.util.regex.Pattern;
 
 import app.raha.core.Box;
 import app.raha.core.Core;
-import app.raha.core.Host;
 
 /** What the page (web/logic.js) can ask of the phone. Only the app's own page is ever loaded, see MainActivity. */
 final class Bridge {
@@ -68,7 +67,7 @@ final class Bridge {
         Context c = activity;
         switch (name) {
             case "load": return new JSONObject().put("data", Files.text(Files.data(c))).put("state", State.json()).put("version", version(c)).put("abi", Build.SUPPORTED_ABIS[0])
-                    .put("sdk", Build.VERSION.SDK_INT).put("rules", rules(c)).put("rulesDir", Files.rules(c).getPath()).put("core", core(c)).put("pkg", c.getPackageName()).put("connect", MainActivity.takeWish());
+                    .put("sdk", Build.VERSION.SDK_INT).put("rules", rules(c)).put("rulesDir", Files.rules(c).getPath()).put("core", core(c)).put("cores", Cores.json(c)).put("pkg", c.getPackageName()).put("connect", MainActivity.takeWish());
             case "save": Files.write(Files.data(c), a.getString(0)); return null;
             case "saveRun": Files.write(Files.run(c), a.getString(0)); return null;
             case "connect": activity.connect(id); return LATER;
@@ -93,10 +92,23 @@ final class Bridge {
             case "wgPing": return Core.wgPing(a.getString(0));
             case "install": Installer.run(c, a.getString(0), a.getLong(1), a.getString(2)); return null;
             case "cancelInstall": Installer.cancel(); return null;
+            case "cores": return Cores.json(c);
+            case "coresCheck": return Cores.check(c);
+            case "coreInstall": return Cores.install(c, a.getString(0));
+            case "coreCancel": Cores.cancel(); return null;
+            case "coresBack": Cores.drop(c, Cores.XRAY, false); Cores.drop(c, Cores.BOX, false); return new JSONObject().put("cores", Cores.json(c)).put("restart", Cores.stale);
+            case "restart": restart(a.getBoolean(0)); return LATER;
             case "tile": activity.offerTile(id, a.getBoolean(0)); return LATER;
             case "bars": activity.bars(a.getBoolean(0)); return null;
             default: throw new IOException("unknown call " + name);
         }
+    }
+
+    /** For another sing-box. The VPN is put down in an orderly way first; the window brings it back. */
+    private void restart(boolean connect) throws InterruptedException {
+        RahaService.stop(activity);
+        for (int i = 0; i < 100 && RahaService.running() != null; i++) Thread.sleep(50);
+        activity.runOnUiThread(() -> Restart.go(activity, connect));
     }
 
     private static String version(Context c) throws PackageManager.NameNotFoundException { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; }
@@ -175,13 +187,7 @@ final class Bridge {
         Runner r = new Runner(c, run);
         test = r;
         try {
-            r.start(new Host() {
-                @Override public int openTun(String o) throws Exception { throw new IOException("no tunnel in a test"); }
-                @Override public void protect(int fd) throws Exception { RahaService.keepOut(fd); }
-                @Override public String networks() throws Exception { return Networks.get(c).json(); }
-                @Override public String lookup(String network, String name) throws Exception { return Networks.get(c).lookup("ip4".equals(network), name); }
-                @Override public void log(String line) { /* a dead server is not worth a line */ }
-            });
+            r.start(new Outside(c));
             JSONArray where = run.optJSONArray("where");
             AtomicInteger next = new AtomicInteger();
             Thread[] all = new Thread[Math.min(12, count)];

@@ -14,8 +14,11 @@ import android.content.pm.ServiceInfo;
 import android.net.Network;
 import android.net.VpnService;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
+import android.os.Process;
 import android.system.OsConstants;
 
 import org.json.JSONArray;
@@ -169,11 +172,12 @@ public final class RahaService extends VpnService {
                 set("on", "");
                 show();
                 ticker = clock.scheduleWithFixedDelay(this::tick, 0, 1, TimeUnit.SECONDS);
-                if (run.optBoolean("probe", true)) check(mine, 0);
+                if (run.optBoolean("probe", true)) check(mine, 0); else Cores.proven(this);
             } catch (Throwable e) {
                 State.log("start: " + e.getMessage());
                 if (mine != ticket) return;
                 teardown();
+                if (Cores.blame(this, String.valueOf(e.getMessage()))) { halt("هسته‌ی تازه‌ی sing-box روی این گوشی بالا نیامد؛ هسته‌ی قبلی برگشت."); State.push("coreBack", "sing-box"); return; }
                 if (retries > 0) retry(mine, message(e)); else halt(message(e));
             }
         });
@@ -219,6 +223,7 @@ public final class RahaService extends VpnService {
     private void answer(int ms, String warning) {
         State.delay = ms;
         State.warning = warning;
+        if (ms > 0) Cores.proven(this);
         State.push("state", State.json());
         refresh();
     }
@@ -277,6 +282,8 @@ public final class RahaService extends VpnService {
             synchronized (bell) { shown = false; stopForeground(STOP_FOREGROUND_REMOVE); }
             if (!error.isEmpty()) ended(error);
             stopSelf();
+            // The next start needs a process without the sing-box that was dropped; an open window sees to that itself.
+            if (Cores.stale && State.listeners.isEmpty()) new Handler(Looper.getMainLooper()).postDelayed(() -> { if (State.listeners.isEmpty()) Process.killProcess(Process.myPid()); }, 1000);
         });
     }
 

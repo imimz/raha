@@ -80,6 +80,10 @@
             <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true" />
         </service>
 
+        <!-- A newly downloaded core is tried in a process of its own, and a new sing-box needs the app to start again. -->
+        <provider android:name=".Trial" android:authorities="${applicationId}.trial" android:exported="false" android:process=":side" />
+        <activity android:name=".Restart" android:excludeFromRecents="true" android:exported="false" android:process=":side" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver android:name=".Boot" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

@@ -252,3 +252,101 @@ test('new servers are asked where they are, once; silence is no verdict', async 
   assert.deepEqual(asked.at(-1), [4, [true, false, false, true]]);
   assert.equal(logic.data.servers[0].delay, -1);
 });
+
+// --- cores with versions of their own ---
+
+const root = path.join(__dirname, '..');
+const cores = require('../android/scripts/cores');
+const offer = (name, version) => ({ name, version, size: 12e6 });
+
+test('new cores are fetched one by one; only a new sing-box needs the app to start again', async () => {
+  const both = { xray: '26.1.1', 'sing-box': '1.14.1', offers: [offer('xray', '26.1.2'), offer('sing-box', '1.14.2')] };
+  let fail = '';
+  const answers = {
+    coresCheck: () => both, cores: () => ({ offers: [] }),
+    coreInstall: (name) => { if (name === fail) throw new Error('روی این گوشی درست کار نکرد'); return { offers: [] }; },
+  };
+  const { logic, calls } = await make(null, answers);
+  await logic.add(LINKS);
+  const names = (what) => calls.filter(([c]) => c === what).map(([, ...a]) => a[0]);
+  await logic.checkCores();
+  assert.equal(logic.cores, both); assert.ok(logic.data.coresAsked > 0);
+  await logic.installCores();
+  assert.deepEqual(names('coreInstall'), ['xray', 'sing-box']);
+  assert.deepEqual(names('restart'), [false]);
+  assert.match(logic.data.news, /Xray 26\.1\.2 و sing-box 1\.14\.2/);
+
+  // Xray alone: connect again, but only where Xray is in use.
+  calls.length = 0; logic.state = { status: 'on' };
+  await logic.select(logic.data.servers[0].id); calls.length = 0;
+  logic.cores = { offers: [offer('xray', '26.1.2')] };
+  await logic.installCores();
+  assert.deepEqual([names('restart'), names('connect').length], [[], 0]);
+  await logic.select(logic.data.servers[2].id); calls.length = 0;
+  logic.cores = { offers: [offer('xray', '26.1.2')] };
+  await logic.installCores();
+  assert.equal(names('connect').length, 1);
+
+  // One fails, the other is used all the same, and the user hears of both.
+  calls.length = 0; fail = 'xray'; logic.cores = both;
+  await assert.rejects(logic.installCores(), /درست کار نکرد/);
+  assert.deepEqual(names('restart'), [true]); assert.match(logic.data.news, /sing-box 1\.14\.2 آماده.*درست کار نکرد/);
+  assert.equal(logic.coreWork, null);
+});
+
+test('news that was not acted on is there again the next time', async () => {
+  const sum = 'a'.repeat(64);
+  const { logic, saved } = await make(null, { http: () => ({ status: 200, headers: {}, body: `${sum}  Raha-Android-1.0.10.apk\n` }) });
+  await logic.checkUpdate(); await logic.flush();
+  const again = await make(JSON.parse(saved.save));
+  assert.deepEqual([again.logic.update.state, again.logic.update.version], ['ready', '1.0.10']);
+  const later = await make({ ...JSON.parse(saved.save), found: { state: 'ready', version: '1.0.0' } });
+  assert.equal(later.logic.update.state, ''); assert.equal(later.logic.data.found, undefined);
+});
+
+test('which cores GitHub builds, and what it puts in the branch', async () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const at = (n) => fs.mkdirSync(path.join(dir, n), { recursive: true }) || path.join(dir, n);
+  const now = Date.parse('2027-01-10');
+  const github = (box, xray, day = '2027-01-01') => async (url) => ({ ok: true, json: async () => ({ tag_name: `v${/sing-box/.test(url) ? box : xray}`, published_at: day }) });
+  const { here } = cores;
+  const none = path.join(dir, 'none');
+
+  // First run: what the app has itself. Never older than that, and nothing on the day it comes out.
+  assert.deepEqual(await cores.look(none, github('1.0.0', '1.0.0'), now, publicKey), { 'sing-box': here['sing-box'], 'build-sing-box': true, xray: here.xray, 'build-xray': true, any: true });
+  assert.equal((await cores.look(none, github('99.0.0', '99.0.0', '2027-01-09T12:00:00Z'), now, publicKey)).xray, here.xray);
+  await assert.rejects(cores.look(none, github('1.2.3-beta', '1.0.0'), now, publicKey), /strange/);
+
+  const so = (n) => Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.alloc(11e6, n)]);
+  const built = (n, name, version, fill) => { cores.pack(name, version, at(n), (abi) => { const f = path.join(dir, `${name}${fill}${abi}.so`); fs.writeFileSync(f, so(fill)); return f; }); return path.join(dir, n); };
+  built('new1', 'sing-box', '90.0.0', 1); built('new1', 'xray', '90.0.0', 2);
+  cores.publish(none, path.join(dir, 'new1'), at('b1'), privateKey, publicKey);
+  assert.equal(cores.read(path.join(dir, 'b1', cores.LIST), publicKey).cores.xray.version, '90.0.0');
+  assert.deepEqual(await cores.look(path.join(dir, 'b1'), github('90.0.0', '90.0.1'), now, publicKey), { 'sing-box': '90.0.0', 'build-sing-box': false, xray: '90.0.1', 'build-xray': true, any: true });
+  assert.equal((await cores.look(path.join(dir, 'b1'), github('90.0.0', '89.0.0'), now, publicKey)).any, false);
+
+  // The other core stays, and so do the files of the list before, but not those of the one before that.
+  cores.publish(path.join(dir, 'b1'), built('new2', 'xray', '90.0.1', 3), at('b2'), privateKey, publicKey);
+  cores.publish(path.join(dir, 'b2'), built('new3', 'xray', '90.0.2', 4), at('b3'), privateKey, publicKey);
+  const xrays = fs.readdirSync(path.join(dir, 'b3')).filter((f) => /^xray.*arm64/.test(f));
+  assert.deepEqual(xrays, ['xray-90.0.1-arm64-v8a.so.gz', 'xray-90.0.2-arm64-v8a.so.gz']);
+  assert.ok(fs.existsSync(path.join(dir, 'b3', 'sing-box-90.0.0-armeabi-v7a.so.gz')));
+
+  // Somebody else's key, a changed list, a changed file.
+  const other = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  assert.throws(() => cores.publish(path.join(dir, 'b3'), at('nothing'), at('b4'), other.privateKey, publicKey), /signature/);
+  const list = path.join(dir, 'b3', cores.LIST);
+  fs.writeFileSync(list, fs.readFileSync(list, 'utf8').replace('90.0.2', '90.0.3'));
+  assert.throws(() => cores.read(list, publicKey), /signature/);
+  fs.writeFileSync(path.join(dir, 'new3', 'xray-90.0.2-arm64-v8a.so.gz'), require('zlib').gzipSync(so(9)));
+  assert.throws(() => cores.publish(path.join(dir, 'b2'), path.join(dir, 'new3'), at('b5'), privateKey, publicKey), /not the file/);
+});
+
+test('a downloaded core fits the app: whoever changes what the two share has to raise "api"', () => {
+  const go = ['core.go', 'platform.go', 'probe.go', 'wg.go'].map((f) => fs.readFileSync(path.join(root, 'android', 'core', f), 'utf8').replace(/\r/g, '')).join('\n');
+  const shared = [...go.matchAll(/^func (?:\(\w+ \*?Box\) )?[A-Z]\w*\(.*$/gm)].map((m) => m[0]).sort().join('\n') + /type Host interface \{[\s\S]+?\n\}/.exec(go)[0].replace(/\s*\/\/.*/g, '');
+  const print = crypto.createHash('sha256').update(shared).digest('hex').slice(0, 12);
+  // Changed on purpose? Then raise "api" in android/core/cores.json, renew android/core/jni.txt, and put the new value here.
+  assert.deepEqual([cores.here.api, print], [1, '73da69132206']);
+  assert.equal(new RegExp(`sing-box v(\\S+)`).exec(fs.readFileSync(path.join(root, 'android', 'core', 'go.mod'), 'utf8'))[1], cores.here['sing-box']);
+});

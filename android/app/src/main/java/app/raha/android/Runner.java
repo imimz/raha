@@ -43,6 +43,7 @@ final class Runner {
 
     static synchronized void setup(Context c) throws Exception {
         if (ready) return;
+        Cores.load(c);
         go.Seq.setContext(c.getApplicationContext());
         Core.setup(Files.work(c).getPath(), c.getCacheDir().getPath());
         ready = true;
@@ -71,20 +72,13 @@ final class Runner {
 
     void start(Host host) throws Exception {
         setup(context);
-        String config = run.getString("config");
-        String xrayConfig = run.optString("xray", "");
         String secret = secret();
         List<Integer> ports = freePorts(run.optInt("ports", 0));
-        for (int i = 0; i < ports.size(); i++) {
-            String mark = "\"@p" + i + "\"";
-            config = config.replace(mark, String.valueOf(ports.get(i)));
-            xrayConfig = xrayConfig.replace(mark, String.valueOf(ports.get(i)));
-        }
-        config = config.replace("@secret", secret);
-        xrayConfig = xrayConfig.replace("@secret", secret);
+        String config = fill(run.getString("config"), ports, secret);
+        String xrayConfig = fill(run.optString("xray", ""), ports, secret);
         try {
             if (!xrayConfig.isEmpty()) startXray(xrayConfig, ports.get(ports.size() - 1));
-            core = Core.start(config, host);
+            Cores.carefully(context, () -> core = Core.start(config, host));
         } catch (Exception e) {
             stop();
             throw e;
@@ -92,10 +86,31 @@ final class Runner {
         if (closed) stop();
     }
 
+    private static String fill(String config, List<Integer> ports, String secret) {
+        for (int i = 0; i < ports.size(); i++) config = config.replace("\"@p" + i + "\"", String.valueOf(ports.get(i)));
+        return config.replace("@secret", secret);
+    }
+
+    /** Filled in as well, but only to be read, not started. */
+    static String sample(String config) { return config.replaceAll("\"@p(\\d+)\"", "2$1").replace("@secret", secret()); }
+
     /** @param port the last of its local ports; once it answers, all do */
     private void startXray(String config, int port) throws Exception {
-        String exe = new File(context.getApplicationInfo().nativeLibraryDir, "libxray.so").getPath();
-        Process p = new ProcessBuilder(exe, "run", "-c", "stdin:").directory(Files.work(context)).redirectErrorStream(true).start();
+        File own = Cores.own(context, Cores.XRAY);
+        try { startXray(own, config, port); } catch (Exception e) {
+            if (own == null || closed) throw e;
+            // A downloaded one that does not start, while the one in the app does, is not used again.
+            State.log("xray: " + e.getMessage());
+            Process p = xray;
+            if (p != null) p.destroy();
+            startXray(null, config, port);
+            Cores.drop(context, Cores.XRAY, true);
+            State.push("coreBack", "xray");
+        }
+    }
+
+    private void startXray(File own, String config, int port) throws Exception {
+        Process p = new ProcessBuilder(Cores.command(own, context, "run", "-c", "stdin:")).directory(Files.work(context)).redirectErrorStream(true).start();
         xray = p;
         // By its standard input: the servers' keys do not have to lie in one more file.
         p.getOutputStream().write(config.getBytes(StandardCharsets.UTF_8));

@@ -4,6 +4,8 @@ plugins { id 'com.android.application' }
 
 // One version for both programs, from package.json.
 def raha = new JsonSlurper().parse(file('../../package.json')).version
+// The cores inside, and which kind of downloaded ones fits this app (see README, "Cores on Android").
+def cores = new JsonSlurper().parse(file('../core/cores.json'))
 def n = raha.tokenize('-')[0].tokenize('.')*.toInteger()
 
 // Where the key is and its password, in a file that is never in git. Android only accepts an update signed with the same key.
@@ -21,9 +23,14 @@ android {
         targetSdk 34
         versionCode n[0] * 10000 + n[1] * 100 + n[2]
         versionName raha
+        buildConfigField 'int', 'CORE_API', "${cores.api}"
+        buildConfigField 'String', 'SING_BOX', "\"${cores['sing-box']}\""
+        buildConfigField 'String', 'XRAY', "\"${cores.xray}\""
+        buildConfigField 'String', 'CORES_KEY', "\"${file('../core/cores.pub').text.trim()}\""
         // Phones only; the emulator's kind comes along with -Pemulator.
         ndk { abiFilters(*(project.hasProperty('emulator') ? ['x86_64'] : ['arm64-v8a', 'armeabi-v7a'])) }
     }
+    buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

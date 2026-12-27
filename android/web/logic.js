@@ -39,7 +39,7 @@ const PKG = /^[A-Za-z]\w*(\.\w+)+$/;
  */
 class Logic {
   constructor(phone, tell = () => {}) {
-    Object.assign(this, { phone, tell, data: null, state: { status: 'off' }, rules: {}, dirty: false, update: { state: '' }, tried: new Set(), auto: false });
+    Object.assign(this, { phone, tell, data: null, state: { status: 'off' }, rules: {}, dirty: false, update: { state: '' }, cores: { offers: [] }, coreWork: null, tried: new Set(), auto: false });
   }
 
   async load() {
@@ -51,9 +51,12 @@ class Logic {
     this.rules = got.rules || {};
     this.state = got.state;
     this.wish = !!got.connect;
+    this.cores = got.cores || this.cores;
     this.data = { servers: [], subs: [], warp: null, readBy: '', ...d, settings: known(d.settings) };
     library.revive(this.data, { all: this.data.readBy !== got.version });
     this.data.readBy = got.version;
+    // Found earlier and not installed yet: said again each time the app is opened.
+    if (this.data.found && newer(this.data.found.version, got.version)) this.update = this.data.found; else delete this.data.found;
     return this;
   }
 
@@ -376,6 +379,7 @@ class Logic {
     this.data.updateAsked = Date.now();
     const m = /^([0-9a-f]{64}) +\*?(Raha-Android-(\d+\.\d+\.\d+)\.apk)$/im.exec(res.text);
     this.update = m && newer(m[3], this.info.version) ? { state: 'ready', version: m[3], sha256: m[1], url: `${RELEASES}/download/v${m[3]}/${m[2]}` } : { state: 'none' };
+    if (this.update.state === 'ready') this.data.found = this.update; else delete this.data.found;
     this.changed();
   }
   async installUpdate() {
@@ -386,11 +390,58 @@ class Logic {
     try { await this.phone('install', u.url, 0, u.sha256); } finally { this.update = u; this.tell('changed'); }
   }
 
+  // --- the cores, which get new versions of their own (Cores.java) ---
+
+  async checkCores() {
+    if (this.coreWork) return;
+    this.cores = await this.phone('coresCheck');
+    this.data.coresAsked = Date.now();
+    this.changed();
+  }
+
+  /** All that are new, one after the other. One that does not work on this phone does not keep the other from being used. */
+  async installCores() {
+    if (this.coreWork || !this.cores.offers.length) return;
+    const done = []; let failed = null;
+    try {
+      for (const o of [...this.cores.offers]) {
+        this.coreWork = { ...o, got: 0 };
+        this.tell('changed');
+        try { this.cores = await this.phone('coreInstall', o.name); done.push(o); } catch (e) { failed = e; if (/لغو/.test(e.message)) break; }
+      }
+    } finally { this.coreWork = null; this.tell('changed'); }
+    if (failed) this.cores = (await this.phone('cores')) || this.cores;
+    await this.useCores(done, failed);
+    if (failed) throw failed;
+  }
+
+  /** A new sing-box needs the app to start again, a new Xray only the connection, and only one that uses it. */
+  async useCores(done, failed) {
+    if (done.some((o) => o.name === 'sing-box')) {
+      this.data.news = [`${done.map(coreName).join(' و ')} آماده است`, failed?.message].filter(Boolean).join('؛ ');
+      await this.restart();
+    } else if (done.length && this.active() && (await this.prepare()).xray) await this.connect();
+  }
+
+  async restart() {
+    const again = this.active();
+    await this.flush();
+    await this.phone('restart', again);
+  }
+
+  /** To the cores Raha came with. */
+  async ownCores() {
+    const r = await this.phone('coresBack');
+    this.cores = r.cores;
+    if (r.restart) { this.data.news = 'هسته‌های خود رها برگشتند'; await this.restart(); } else { this.changed(); if (this.active()) await this.connect(); }
+  }
+
   /** Things that are due, asked for whenever the window opens. */
   upkeep() {
     const { settings: s, subs } = this.data;
     if (s.subInterval && subs.some((x) => Date.now() - x.updatedAt > s.subInterval * 3600e3)) this.refreshAll().catch(() => {});
     if (s.updateCheck && Date.now() - (this.data.updateAsked || 0) > 12 * 3600e3) this.checkUpdate().catch(() => {});
+    if (s.updateCheck && Date.now() - (this.data.coresAsked || 0) > 6 * 3600e3) this.checkCores().catch(() => {});
     const oldest = Math.min(...Object.values(this.rules));
     if (this.state.status !== 'on') return;
     if (this.wantRules) {
@@ -415,6 +466,8 @@ class Logic {
     } else if (type === 'place' && this.asked) {
       place.settle(this.data.servers, this.asked[value.i].raw, value.country);
     } else if (type === 'download') Object.assign(this.update, value);
+    else if (type === 'coreDownload' && this.coreWork) Object.assign(this.coreWork, value);
+    else if (type === 'coreBack') this.phone('cores').then((c) => { this.cores = c; this.tell('changed'); }).catch(() => {});
   }
 
   async publicIp(which) {
@@ -431,10 +484,12 @@ const RUNTIME = (servers) => {
   return { clashPort: 1, clashSecret: '@secret', probePort: '@p', dialPort: '@p0', xrayPorts: Array.from({ length: n }, (_, i) => `@p${i + 1}`) };
 };
 
+const coreName = (o) => `${o.name === 'xray' ? 'Xray' : 'sing-box'} ${o.version}`;
+
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => v.split('-')[0].split('.').map(Number));
   for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
   return false;
 };
 
-module.exports = { Logic, DEFAULTS, RULES, DNS_REMOTE, DNS_DIRECT, DNS_ALL, isXray, newer };
+module.exports = { Logic, DEFAULTS, RULES, DNS_REMOTE, DNS_DIRECT, DNS_ALL, isXray, newer, coreName };

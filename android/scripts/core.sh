@@ -16,6 +16,18 @@ if [ -z "${ONLY_XRAY:-}" ]; then
     -ldflags "-X github.com/sagernet/sing-box/constant.Version=$(go list -m -f '{{.Version}}' github.com/sagernet/sing-box | cut -c2-) -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 $flags" -tags "$tags" .)
 fi
 
+if [ -z "${ONLY_XRAY:-}" ]; then
+  # The generated code loads the library of the APK; it has to take a downloaded one instead when Cores.java names it.
+  t=$(mktemp -d)
+  (cd "$t" && jar xf "$OLDPWD/app/libs/core-sources.jar" go/Seq.java && jar xf "$OLDPWD/app/libs/core.aar" classes.jar
+    grep -q 'System.loadLibrary("box");' go/Seq.java
+    sed -i 's/System.loadLibrary("box");/String own = System.getProperty("raha.box"); if (own == null) System.loadLibrary("box"); else System.load(own);/' go/Seq.java
+    platform=$(ls -d "${ANDROID_HOME:?where the Android SDK is}"/platforms/android-* | tail -1)
+    javac -nowarn --release 8 -cp "classes.jar$([ "${OS:-}" = Windows_NT ] && echo ';' || echo ':')$platform/android.jar" -d out go/Seq.java
+    jar uf classes.jar -C out go && jar uf "$OLDPWD/app/libs/core.aar" classes.jar)
+  rm -rf "$t"
+fi
+
 host=$(ls "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" | head -1)
 cc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host/bin/clang"
 out=$PWD/app/src/main/jniLibs

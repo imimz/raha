@@ -135,6 +135,7 @@ The project path must be short (Windows' 260-character limit) for `npm run dist`
 | `android/app/` | its VPN service, quick-settings tile and the bridge to the pages |
 | `android/core/` | the small Go layer around sing-box |
 | `.github/workflows/build.yml` | tests, builds and publishes on GitHub |
+| `.github/workflows/cores.yml` | new cores for the Android app, see below |
 
 The Android app needs Go 1.27, NDK r28c, JDK 17, the Android SDK 34, Gradle 8.7, and `gomobile` and `gobind` of `github.com/sagernet/gomobile` v0.1.13:
 
@@ -146,6 +147,13 @@ android/scripts/apk.sh assembleRelease
 To publish it, put the signed APK in the branch `apk` and its checksum in `android/release.sha256`; the workflow adds it to the release only if the two match.
 
 The release is signed with the key named in `android/key.properties` (`file`, `alias`, `password`; never in git). Android only installs an update that has the same key.
+
+### Cores on Android
+
+The app can take a newer sing-box or Xray without a new version of Raha. Once a day `cores.yml` asks both projects for their newest stable release (at least a day old). For a new one it runs the whole test suite, builds the core from its source, and puts it with a signed list into the branch `cores`. The app offers it, checks signature and checksum, tries it on the phone in a process of its own, and only then uses it. A core that does not start is dropped for the one inside the APK.
+
+- `android/core/cores.json` holds the versions inside the APK and `api`. Raise `api` whenever an older app could not use a newly built core any more: other exported functions in `android/core/*.go` (renew `jni.txt` too), or another way of writing configurations. Older apps then stay with the last cores made for them.
+- The list is signed with the repository secret `CORES_KEY`, a P-256 key in PEM form; `android/core/cores.pub` is its public half and is built into the app. Losing the key means that installed apps get no new cores until they are updated themselves.
 
 Raha is free software under the [GNU GPL v3](LICENSE).
 

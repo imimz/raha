@@ -1,6 +1,6 @@
 'use strict';
 // The window of Raha for Android. Everything it knows comes from logic.js.
-const { Logic, DNS_REMOTE, DNS_DIRECT, DNS_ALL, isXray } = require('./logic');
+const { Logic, DNS_REMOTE, DNS_DIRECT, DNS_ALL, isXray, coreName } = require('./logic');
 
 const $ = (id) => document.getElementById(id);
 
@@ -195,9 +195,23 @@ const speed = () => [h('div', null, h('div', { class: 'sub' }, 'دانلود'), 
 function updateNote() {
   const u = R.update;
   if (u.state === 'ready') return h('div', { class: 'note good' }, icon('bolt'), h('span', { class: 'grow' }, `نسخه‌ی ${u.version} آماده است`), h('button', { class: 'btn main', onclick: () => act('install', () => R.installUpdate()) }, 'به‌روزرسانی'));
-  if (u.state !== 'downloading') return null;
+  if (u.state !== 'downloading') return coreNote();
   return h('div', { class: 'note good' }, h('div', { class: 'grow' }, `در حال دانلود نسخه‌ی ${u.version}`, h('progress', { max: u.size || 1, value: u.got || 0 })), h('button', { class: 'btn', onclick: () => phone('cancelInstall') }, 'لغو'));
 }
+
+/** The same for the cores; a new Raha goes first, as it brings its own. */
+function coreNote() {
+  const w = R.coreWork;
+  if (w) {
+    return h('div', { class: 'note good' }, h('div', { class: 'grow' }, `${w.trial ? 'در حال امتحان' : 'در حال دانلود'} هسته‌ی ${coreName(w)}`, h('progress', w.trial ? {} : { max: w.size || 1, value: w.got || 0 })),
+      !w.trial && h('button', { class: 'btn', onclick: () => phone('coreCancel') }, 'لغو'));
+  }
+  const l = R.cores.offers;
+  if (!l.length) return null;
+  return h('div', { class: 'note good' }, icon('bolt'), h('span', { class: 'grow' }, `هسته‌ی تازه آمد: ${l.map(coreName).join(' و ')}`, h('span', { class: 'sub' }, h('br'), `برای کیفیت بهتر کانفیگ‌ها؛ ${size(l.reduce((n, o) => n + o.size, 0))}`)),
+    h('button', { class: 'btn main', onclick: newCores }, 'به‌روزرسانی'));
+}
+const newCores = () => act('cores', () => R.installCores(), 'هسته به‌روز شد');
 
 // --- servers ---
 const NET = { xhttp: 'XHTTP', mkcp: 'mKCP' };
@@ -371,8 +385,11 @@ function settings() {
         !w.plus && line('کلید WARP+', '', async () => { const k = await ask({ title: 'کلید WARP+', value: '', ok: 'ثبت' }); if (k) act('warp', () => R.warpLicense(k), 'کلید ثبت شد'); }), line('حذف حساب WARP', '', async () => { if (await ask({ title: 'حساب WARP حذف شود؟', ok: 'حذف', danger: true })) R.warpRemove(); }, 'trash')]),
     section('پشتیبان', line('ذخیره‌ی پشتیبان', 'سرورها، ساب‌ها و تنظیمات در یک فایل؛ کلید سرورها هم داخلش است', () => act('backup', () => phone('saveFile', 'raha-backup.json', R.backup()), (r) => r && 'پشتیبان ذخیره شد'), 'down'),
       line('برگرداندن پشتیبان', 'فایل پشتیبان رهای ویندوز را هم می‌خواند', () => act('restore', async () => { const f = await phone('openFile'); if (!f || !await ask({ title: 'پشتیبان برگردد؟', text: 'سرورها و تنظیمات فعلی با فایل پشتیبان جایگزین می‌شوند.', ok: 'برگردان', danger: true })) return false; await R.restore(f.text); return true; }, (r) => r && 'پشتیبان برگشت'), 'up')),
-    section('درباره', h('div', { class: 'set' }, words(`رها ${R.info.version}`, `هسته‌ی sing-box ${R.info.core}`), btn('refresh', 'بررسی نسخه', () => act('update', () => R.checkUpdate(), () => (R.update.state === 'ready' ? `نسخه‌ی ${R.update.version} آماده است` : 'تازه‌ترین نسخه را داری')), { busy: 'update', busyText: 'صبر کن…' })),
-      toggle('updateCheck', 'خبر دادن از نسخه‌ی تازه'), choose('logLevel', 'جزئیات گزارش', 'با «همه‌چیز» نام سایت‌هایی که باز می‌کنی هم ثبت می‌شود', [['error', 'فقط خطاها'], ['warn', 'معمولی'], ['info', 'بیشتر'], ['debug', 'همه‌چیز']]),
+    section('درباره', h('div', { class: 'set' }, words(`رها ${R.info.version}`), btn('refresh', 'بررسی نسخه', () => act('update', () => R.checkUpdate(), () => (R.update.state === 'ready' ? `نسخه‌ی ${R.update.version} آماده است` : 'تازه‌ترین نسخه را داری')), { busy: 'update', busyText: 'صبر کن…' })),
+      h('div', { class: 'set' }, words('هسته‌ها', h('bdi', { class: 'ltr' }, `Xray ${R.cores.xray} · sing-box ${R.info.core}`)),
+        R.cores.offers.length ? btn('bolt', 'به‌روزرسانی', newCores, { kind: 'main', busy: 'cores', busyText: 'صبر کن…' }) : btn('refresh', 'بررسی', () => act('cores', () => R.checkCores(), () => (R.cores.offers.length ? 'هسته‌ی تازه آمده است' : 'تازه‌ترین هسته‌ها را داری')), { busy: 'cores', busyText: 'صبر کن…' })),
+      R.cores.own && line('برگشتن به هسته‌های خود رها', 'اگر بعد از به‌روزرسانی هسته، کانفیگی خراب شد', async () => { if (await ask({ title: 'هسته‌های خود رها برگردند؟', text: 'اتصال یک لحظه قطع و وصل می‌شود.', ok: 'برگردان' })) act('cores', () => R.ownCores(), 'هسته‌های خود رها برگشتند'); }, 'refresh'),
+      toggle('updateCheck', 'خبر دادن از نسخه‌ی تازه', 'هم خود رها، هم هسته‌ها'), choose('logLevel', 'جزئیات گزارش', 'با «همه‌چیز» نام سایت‌هایی که باز می‌کنی هم ثبت می‌شود', [['error', 'فقط خطاها'], ['warn', 'معمولی'], ['info', 'بیشتر'], ['debug', 'همه‌چیز']]),
       line('گزارش کار هسته', 'اگر مشکلی هست، این کمک می‌کند', logs), line('کد برنامه در گیت‌هاب', 'رها متن‌باز است (GPL-3.0)', () => phone('open', 'https://github.com/imimz/raha').catch((e) => toast(e.message, true)))));
 }
 function scan() {
@@ -443,6 +460,8 @@ window.RahaPush = (type, value) => {
   if (type === 'installFailed') { if (value) toast(`نصب نشد: ${value}`, true); return; }
   if (type === 'connect') { if (!R.active()) power(); return; }
   R.heard(type, value);
+  // Only the new sing-box needs a fresh start; the VPN was on its way up, so it goes on with that.
+  if (type === 'coreBack') { toast('هسته‌ی تازه روی این گوشی بالا نیامد؛ هسته‌ی قبلی برگشت', true); if (value === 'sing-box') setTimeout(() => phone('restart', true), 1500); return; }
   // A long list is not drawn again for each flag.
   if (type === 'place') { drawSoon ||= setTimeout(() => { drawSoon = 0; render(); }, 800); return; }
   if (type === 'delay' && (value.ms > 0 || !R.locating)) { const s = R.asked?.[value.i]; if (s && $(`ms-${s.id}`)) $(`ms-${s.id}`).replaceChildren(...[ms({ ...s, delay: value.ms })].filter(Boolean)); return; }
@@ -455,6 +474,7 @@ window.RahaPush = (type, value) => {
 };
 R.load().then(() => {
   R.auto = true;
+  if (R.data.news) { toast(R.data.news); delete R.data.news; R.changed(); }
   render(); R.upkeep(); R.locateSoon(); window.RahaPush('state', R.state); setInterval(() => R.upkeep(), 15 * 60e3);
   if (early) adder(early); else if (R.wish && !R.active()) power(); else offerTile();
 }, (e) => { $('page').textContent = e.message; });

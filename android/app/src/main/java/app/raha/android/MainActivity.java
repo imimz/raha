@@ -57,6 +57,7 @@ public final class MainActivity extends Activity implements State.Listener {
     @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (Restart.wantsConnection(this)) wish = true;
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.ground));

@@ -1,0 +1,124 @@
+# New cores for the Android app, without a new Raha. Once a day it asks sing-box and Xray-core for their newest stable
+# release. If there is one, the whole test suite runs with it, both are built from their own source, and the result goes
+# with a signed list to the branch "cores", where the app finds it. If anything fails, the branch stays as it is.
+name: Cores
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cores
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      box: ${{ steps.look.outputs.sing-box }}
+      xray: ${{ steps.look.outputs.xray }}
+      build-box: ${{ steps.look.outputs.build-sing-box }}
+      build-xray: ${{ steps.look.outputs.build-xray }}
+      any: ${{ steps.look.outputs.any }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: git fetch --depth 1 origin refs/heads/cores && git worktree add ../old FETCH_HEAD || mkdir -p ../old
+      - id: look
+        run: node android/scripts/cores.js look ../old
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  test:
+    needs: look
+    if: needs.look.outputs.any == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RAHA_SING_BOX: ${{ needs.look.outputs.box }}
+      RAHA_XRAY: ${{ needs.look.outputs.xray }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node scripts/get-cores.js
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: npm test
+
+  build:
+    needs: look
+    if: needs.look.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BOX: ${{ needs.look.outputs.box }}
+      XRAY: ${{ needs.look.outputs.xray }}
+      GOFLAGS: -mod=mod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: NDK r28c
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: sing-box
+        if: needs.look.outputs.build-box == 'true'
+        env:
+          GOTOOLCHAIN: go1.26.12+auto
+        run: |
+          go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
+          go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
+          (cd android/core && go get "github.com/sagernet/sing-box@v$BOX" && go mod tidy)
+          android/scripts/core.sh arm64 arm
+          (cd android/app/libs && unzip -oq core.aar 'jni/*')
+          # The app that is out there calls exactly these functions.
+          for f in android/app/libs/jni/*/libbox.so; do
+            "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D --defined-only "$f" | awk '{print $NF}' | grep '^Java_' | LC_ALL=C sort | diff android/core/jni.txt -
+          done
+          node android/scripts/cores.js pack sing-box "$BOX" out
+      - name: Xray
+        if: needs.look.outputs.build-xray == 'true'
+        env:
+          GOTOOLCHAIN: go1.27.5+auto
+          ONLY_XRAY: 1
+          XRAY_SRC: ${{ github.workspace }}/../xray
+        run: |
+          git clone -q --depth 1 --branch "v$XRAY" https://github.com/XTLS/Xray-core "$XRAY_SRC"
+          GOFLAGS= android/scripts/core.sh arm64 arm
+          node android/scripts/cores.js pack xray "$XRAY" out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cores
+          path: out
+          retention-days: 7
+
+  # The only job that sees the key; it runs nothing that was downloaded.
+  publish:
+    needs: [look, test, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cores
+          path: fresh
+      - run: git fetch --depth 1 origin refs/heads/cores && git worktree add ../old FETCH_HEAD || mkdir -p ../old
+      - run: node android/scripts/cores.js publish ../old fresh ../out
+        env:
+          CORES_KEY: ${{ secrets.CORES_KEY }}
+      - name: One commit without a past, so that the branch does not grow
+        run: |
+          export GIT_DIR="$PWD/.git" GIT_WORK_TREE="$PWD/../out" GIT_INDEX_FILE="$RUNNER_TEMP/index"
+          cd ../out
+          git add -A
+          c=$(git -c user.name=github-actions -c "user.email=41898282+github-actions[bot]@users.noreply.github.com" commit-tree "$(git write-tree)" -m "sing-box ${{ needs.look.outputs.box }}, Xray ${{ needs.look.outputs.xray }}")
+          test ${#c} = 40
+          git push --force origin "$c:refs/heads/cores"

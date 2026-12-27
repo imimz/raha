@@ -11,11 +11,24 @@ const CORES = [
   { url: 'https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-windows-amd64.zip', sha256: '8cccfc8e6c8f1fe5c52095f62140b86c0b507a94b94010db4281b7dec7c27405', files: ['sing-box.exe', 'libcronet.dll'] },
   { url: 'https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-windows-64.zip', sha256: '911102b2e68f91e38c44a54081657c25c586a1f4119a809b68e24c2e382a369d', files: ['xray.exe'] },
 ];
+// Before a new version of a core goes to phones, the tests run with it (.github/workflows/cores.yml): RAHA_SING_BOX, RAHA_XRAY.
+async function other(core, repo, version, name) {
+  if (!version || core.url.includes(`/v${version}/`)) return;
+  if (!/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('strange version');
+  const headers = process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {};
+  const res = await fetch(`https://api.github.com/repos/${repo}/releases/tags/v${version}`, { headers });
+  const file = res.ok && (await res.json()).assets.find((x) => x.name === name);
+  if (!file || !/^sha256:[0-9a-f]{64}$/.test(file.digest)) throw new Error(`${repo} ${version}: ${name} not found`);
+  Object.assign(core, { url: `https://github.com/${repo}/releases/download/v${version}/${name}`, sha256: file.digest.slice(7) });
+}
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const target = path.join(__dirname, '..', 'resources', 'core');
 const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
 
 (async () => {
+  const { RAHA_SING_BOX: box, RAHA_XRAY: xray } = process.env;
+  await other(CORES[0], 'SagerNet/sing-box', box, `sing-box-${box}-windows-amd64.zip`);
+  await other(CORES[1], 'XTLS/Xray-core', xray, 'Xray-windows-64.zip');
   for (const { url, sha256: want, files } of CORES) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`${url}: ${res.status}`);
