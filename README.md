@@ -1,8 +1,10 @@
 <div dir="rtl">
 
-# رها
+<p align="center"><img src="src/ui/icon.png" width="128" height="128" alt="لوگوی رها"></p>
 
-کلاینت V2Ray، WireGuard و WARP برای ویندوز ۱۰ و ۱۱ و اندروید ۷ به بالا، بر پایه‌ی هسته‌های sing-box 1.14 و Xray 26.12. رایگان و متن‌باز.
+<h1 align="center">رها</h1>
+
+<p align="center">کلاینت V2Ray، WireGuard و WARP برای ویندوز ۱۰ و ۱۱ و اندروید ۷ به بالا، بر پایه‌ی هسته‌های sing-box 1.14 و Xray 26.12. رایگان و متن‌باز.</p>
 
 <p align="center">
 <a href="https://github.com/imimz/raha/releases/download/v1.14.0/Raha-Setup-1.14.0.exe"><img height="36" alt="دانلود برای ویندوز" src="https://img.shields.io/badge/Windows-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8%2BPC9zdmc%2B"></a>
