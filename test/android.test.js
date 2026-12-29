@@ -350,3 +350,17 @@ test('a downloaded core fits the app: whoever changes what the two share has to 
   assert.deepEqual([cores.here.api, print], [1, '73da69132206']);
   assert.equal(new RegExp(`sing-box v(\\S+)`).exec(fs.readFileSync(path.join(root, 'android', 'core', 'go.mod'), 'utf8'))[1], cores.here['sing-box']);
 });
+
+test('incognito: the service gets what it needs, but only with the full tunnel', async () => {
+  const { logic, run } = await make();
+  await logic.add(LINKS); await logic.select(logic.data.servers[0].id);
+  assert.ok(!('disguise' in await run()));
+  logic.set({ disguise: true });
+  const { disguise } = await run();
+  assert.deepEqual(disguise.countries.DE, ['Europe/Berlin', 52.5, 13.367]);
+  assert.ok(disguise.sites.length === 2 && /^https:/.test(disguise.trace));
+  assert.equal(logic.dirty, false); // no new connection needed
+  logic.set({ mode: 'proxy' });
+  assert.ok(!('disguise' in await run()));
+  assert.throws(() => logic.set({ disguise: 'yes' }));
+});

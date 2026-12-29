@@ -27,6 +27,7 @@ function h(tag, props, ...kids) {
   return el;
 }
 const ICONS = {
+  mask: 'M3 7c3 1.5 6 1.5 9 0 3 1.5 6 1.5 9 0 .5 7-1.5 10-5 10-2 0-3-2-4-2s-2 2-4 2c-3.5 0-5.5-3-5-10zM7 11.5c1-1 2.5-1 3.5 0M13.5 11.5c1-1 2.5-1 3.5 0',
   qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v3M14 19h3M20 20v.01', 
   home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', proxy: 'M4 12h5M15 5h5M15 12h5M15 19h5M9 12h6M9 12l6-7M9 12l6 7', servers: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01', apps: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   rules: 'M6 3v6a4 4 0 004 4h8M14 9l4 4-4 4M6 13v8', dns: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', warp: 'M7 18a5 5 0 01-.5-10A6 6 0 0118 9.5a4.3 4.3 0 010 8.5z',
@@ -353,7 +354,7 @@ function home() {
   return h('div', { class: 'stack' },
     hero({ cls, label, press: power, action: on() || st.status === 'connecting' ? tr('قطع اتصال') : tr('اتصال'), disabled: st.status === 'disconnecting' || ui.busy.has('admin'), busy: busyState(),
       text: st.status === 'error' ? st.error : st.warning ? st.warning
-        : on() ? [h('span', { id: 'clock', class: 'ltr' }, clock(Date.now() - st.since)), st.delay ? tr` · پینگ ${num(st.delay)} میلی‌ثانیه` : '']
+        : on() ? [h('span', { id: 'clock', class: 'ltr' }, clock(Date.now() - st.since)), st.delay ? tr` · پینگ ${num(st.delay)} میلی‌ثانیه` : '', S.disguise.on ? tr` · ناشناس در ${country(S.disguise.country)}` : '']
           : st.retry ? tr`اتصال افتاد؛ تلاش ${num(st.retry)} از ۵` : needsAdmin() ? tr('این حالت اجازه‌ی مدیر ویندوز را می‌خواهد؛ با زدن دکمه پرسیده می‌شود.') : tr('برای وصل شدن دکمه را بزن.') },
     h('button', { class: 'aside', onclick: () => go(S.settings.mode === 'dns' ? 'dns' : 'servers'), title: tr('عوض کردن') },
       h('span', null, h('small', null, S.settings.mode === 'dns' ? 'DNS' : tr('سرور')), h('b', { class: 'cut' }, h('bdi', null, name || tr('انتخاب نشده')))), icon('next'))),
@@ -842,6 +843,25 @@ function tellUpdated() {
   toast(after.ok ? tr`رها به نسخه‌ی ${after.version} به‌روز شد` : tr('نسخه‌ی تازه نصب نشد؛ همان نسخه‌ی قبلی باز شد'), !after.ok);
 }
 
+const disguiseHelp = () => [
+  para(tr('سایت‌ها IP سرورت را می‌بینند، ولی ساعت مرورگرت هنوز تهران است و همین لو می‌دهد کجایی. با روشن کردن این گزینه، تا VPN وصل است ساعت و کشور ویندوز مثل سرور می‌شود و با قطع شدن VPN به حالت قبل برمی‌گردد.')),
+  steps(tr('گزینه را روشن کن و VPN را وصل کن.'), tr('مرورگر را یک بار کامل ببند و باز کن تا ساعت تازه را بگیرد.')),
+  para(tr('تا وصل هستی، ساعت همه‌ی ویندوز عوض می‌شود؛ حواست به قرارها و یادآورها باشد.')),
+  terms([tr('بهترین روش اتصال'), tr('«تونل». در «پروکسی سیستم» تماس تصویری مرورگر (WebRTC) می‌تواند IP خودت را نشان بدهد.')],
+    [tr('زبان مرورگر'), tr('اگر فارسی است، سایت‌ها آن را هم می‌بینند. از تنظیمات خود مرورگر عوضش کن.')],
+    [tr('موقعیت مکانی'), tr('اگر سایتی اجازه‌ی موقعیت خواست، نده؛ ویندوز جای واقعی‌ات را از وای‌فای می‌فهمد.')]),
+  para(tr('این کار ردت را کمتر می‌کند، ولی کسی را کاملاً ناشناس نمی‌کند: حسابی که با آن وارد شده‌ای و کوکی‌ها سر جایشان هستند.'))];
+function disguiseCard() {
+  const d = S.disguise; const s = S.settings;
+  const text = d.error || (d.on ? tr`الان مثل ${country(d.country)}${d.city ? ` (${d.city})` : ''}؛ ساعت ${clockIn(d.zone)}` : !s.disguise ? '' : s.mode === 'dns' ? tr('در روش «فقط DNS» کاری نمی‌کند، چون IP عوض نمی‌شود.') : on() ? tr('صبر کن…') : tr('با وصل شدن VPN شروع می‌شود.'));
+  return h('section', { class: 'card', id: 'disguise' }, title('mask', tr('حالت ناشناس'), info(tr('حالت ناشناس'), disguiseHelp)),
+    toggle('disguise', tr('ساعت و کشور مثل سرور'), tr('تا سایت‌ها از ساعت دستگاهت نفهمند کجایی؛ با قطع VPN همه‌چیز برمی‌گردد')),
+    s.disguise && text && h('div', { class: `note ${d.on ? 'ok' : ''}`, role: 'status' }, h('span', null, text)),
+    s.disguise && d.on && d.automatic && h('div', { class: 'note' }, h('span', null, tr('«تنظیم خودکار منطقه‌ی زمانی» ویندوز روشن است و ممکن است ساعت را برگرداند.')), h('button', { class: 'btn push', onclick: () => call('clockSettings') }, tr('خاموشش کن'))));
+}
+/** The time in another zone, as the computer now shows it. */
+const clockIn = (timeZone) => { try { return digits(new Date().toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' })); } catch { return ''; } };
+
 function settingsPage() {
   return h('div', { class: 'stack' }, head(tr('تنظیمات')),
     updateCard(),
@@ -850,6 +870,7 @@ function settingsPage() {
       toggle('autoConnect', tr('اتصال خودکار VPN هنگام باز شدن')), toggle('closeToTray', tr('با بستن پنجره روشن بماند'), tr('از آیکن کنار ساعت می‌شود خارج شد')),
       choose('subInterval', tr('به‌روزرسانی خودکار ساب‌ها'), '', [[0, tr('خاموش')], [6, tr('هر ۶ ساعت')], [12, tr('هر ۱۲ ساعت')], [24, tr('هر روز')]])),
     h('section', { class: 'card' }, title('power', tr('اتصال VPN')), toggle('autoReconnect', tr('اتصال دوباره‌ی خودکار'), tr('اگر هسته از کار افتاد تا ۵ بار تلاش می‌کند')), toggle('killSwitch', tr('جلوگیری از نشت (فقط روش پروکسی سیستم)'), tr('اگر اتصال افتاد، پروکسی ویندوز بسته می‌ماند تا IP واقعی‌ات لو نرود'))),
+    disguiseCard(),
     h('details', { class: 'card', open: ui.adv, ontoggle: (e) => { ui.adv = e.target.open; } }, h('summary', null, tr('پیشرفته '), h('span', { class: 'sub' }, tr('اگر مشکلی نداری، دست نزن'))), choose('fragment', tr('تکه‌تکه کردن شروع TLS'), tr('اگر سرور TLS وصل نمی‌شود، «سبک» و بعد «کامل» را امتحان کن'), [['off', tr('خاموش')], ['record', tr('سبک')], ['tcp', tr('کامل، کندتر')]]), toggle('mux', 'Mux', tr('چند اتصال در یکی؛ سرور باید از mux مدل sing-box پشتیبانی کند. روی کانفیگ‌های Xray (مثل XHTTP) اثر ندارد')),
       choose('tunStack', tr('پشته‌ی شبکه‌ی تونل'), tr('اگر تونل ناپایدار است عوضش کن'), [['mixed', tr('ترکیبی')], ['system', tr('ویندوز')], ['gvisor', 'gVisor']]), field('mtu', 'MTU', tr('اگر بعضی سایت‌ها نصفه باز می‌شوند، ۱۳۰۰ بگذار')),
       toggle('strictRoute', tr('مسیر سخت‌گیرانه'), tr('جلوی نشت DNS و IPv6 را می‌گیرد. اگر ماشین مجازی مشکل داشت خاموشش کن')), toggle('ipv6', 'IPv6', tr('فقط اگر سرورت IPv6 دارد')),
@@ -936,6 +957,7 @@ window.raha.on((type, v) => {
   if (!S) return;
   if (type === 'snapshot') { const st = v.state; S = { ...v, state: S.state }; gotState(st); theme(); renderSoon(); }
   if (type === 'state') { S.dirty = v.dirty; gotState(v.state); renderSoon(); }
+  if (type === 'disguise') { S.disguise = v; renderSoon(); }
   if (type === 'update') { const was = S.update.state; S.update = v; if (was === v.state) paintUpdate(); else renderSoon(); }
   if (type === 'pool') { S.pool = v.pool; S.stats = v.stats; renderSoon(); }
   if (type === 'stats') { S.stats = v; if (page === 'proxy') paintPool(); else if (page === 'home') $('portText')?.replaceChildren(...[portText()].flat()); }

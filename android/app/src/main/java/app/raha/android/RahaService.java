@@ -83,6 +83,18 @@ public final class RahaService extends VpnService {
     /** After a change of language; the channel keeps its old name until the next start. */
     static void renew() { RahaService s = alive; if (s != null) s.refresh(); }
 
+    /** A change of "incognito" counts at once; it needs no new connection. */
+    static void disguise(Context c) {
+        RahaService s = alive;
+        Runner r = s == null ? null : s.runner;
+        if (r == null || !State.status.equals("on") || !State.mode.equals("tun")) return;
+        try {
+            JSONObject run = new JSONObject(Files.text(Files.run(c)));
+            // Another way of connecting was chosen, but this one goes on until the user connects again.
+            if (run.optString("mode").equals("tun")) Disguise.follow(c, r, run.optJSONObject("disguise"));
+        } catch (JSONException nothing) { /* no server chosen */ }
+    }
+
     static Runner running() {
         RahaService s = alive;
         return s == null ? null : s.runner;
@@ -92,6 +104,7 @@ public final class RahaService extends VpnService {
         super.onCreate();
         Lang.load(this);
         alive = this;
+        Disguise.clean(this);
         NotificationManager m = getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, Lang.t("وضعیت VPN", "VPN status"), NotificationManager.IMPORTANCE_LOW);
@@ -137,7 +150,7 @@ public final class RahaService extends VpnService {
         Networks.get(this).onChange = null;
         unregisterReceiver(doze);
         clock.shutdownNow();
-        work.execute(this::teardown);
+        work.execute(() -> { teardown(); Disguise.stop(this); });
         work.shutdown();
         if (alive == this) alive = null;
         if (State.active()) set("off", "");
@@ -162,6 +175,7 @@ public final class RahaService extends VpnService {
                 if (text.isEmpty()) throw new IOException(Lang.t("اول برنامه را باز کن و یک سرور انتخاب کن.", "Open the app first and choose a server."));
                 JSONObject run = new JSONObject(text);
                 teardown();
+                if (run.optJSONObject("disguise") == null) Disguise.stop(this);
                 State.name = run.optString("name");
                 State.mode = run.optString("mode", "tun");
                 State.proxyPort = run.optInt("proxyPort");
@@ -176,6 +190,7 @@ public final class RahaService extends VpnService {
                 set("on", "");
                 show();
                 ticker = clock.scheduleWithFixedDelay(this::tick, 0, 1, TimeUnit.SECONDS);
+                Disguise.follow(this, r, run.optJSONObject("disguise"));
                 if (run.optBoolean("probe", true)) check(mine, 0); else Cores.proven(this);
             } catch (Throwable e) {
                 State.log("start: " + e.getMessage());
@@ -282,6 +297,7 @@ public final class RahaService extends VpnService {
         wanted(false);
         work.execute(() -> {
             teardown();
+            Disguise.stop(this);
             set(error.isEmpty() ? "off" : "error", error);
             synchronized (bell) { shown = false; stopForeground(STOP_FOREGROUND_REMOVE); }
             if (!error.isEmpty()) ended(error);

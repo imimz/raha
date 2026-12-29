@@ -204,6 +204,7 @@ input[type=radio],input[type=checkbox]{accent-color:var(--tunfield);width:17px;h
 .fold[aria-expanded=false]>svg{transform:rotate(90deg)}
 [dir=ltr] .fold[aria-expanded=false]>svg{transform:rotate(-90deg)}
 .via{font-weight:650;color:var(--c);min-width:62px}
+.card .note+.note{margin-top:8px}
 .note.ok{background:color-mix(in srgb,var(--tun) 14%,var(--bg))}
 .note{border-radius:13px;padding:10px 15px;background:color-mix(in srgb,var(--dir) 15%,var(--bg));display:flex;gap:12px;align-items:center}
 .empty{text-align:center;padding:30px 20px;color:var(--dim)}

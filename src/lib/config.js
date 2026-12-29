@@ -65,6 +65,7 @@ const DEFAULTS = {
   launchAtLogin: false,
   startHidden: false,
   closeToTray: true,
+  disguise: false,          // time zone and country of the server while connected; see lib/disguise.js
   subInterval: 12, updateCheck: true,          // hours, 0 = off
   theme: 'dark',
   language: '',             // fa | en, set on the first start; see lib/lang.js

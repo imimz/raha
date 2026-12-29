@@ -11,5 +11,6 @@ module.exports = {
   IPCONFIG: system32('ipconfig.exe'),
   TAR: system32('tar.exe'),
   REG: system32('reg.exe'),
+  TZUTIL: system32('tzutil.exe'),
   POWERSHELL: system32('WindowsPowerShell', 'v1.0', 'powershell.exe'),
 };

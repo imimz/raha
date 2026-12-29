@@ -17,6 +17,7 @@ const selfupdate = require('./lib/selfupdate');
 const warp = require('./lib/warp');
 const { WHOAMI, POWERSHELL, EXPLORER } = require('./lib/system');
 const { Core } = require('./lib/core');
+const { Disguise, PretendComputer } = require('./lib/disguise');
 const { sampleConfig, isXray } = require('./lib/xray');
 const { listApps, steamLibraries, needsFolder, playGames, playGamesRoot, wholeProgram } = require('./lib/apps');
 const { tr, guess, setLang, getLang, LANGS } = require('./lib/lang');
@@ -26,6 +27,8 @@ const dataArg = argv.find((a) => a.startsWith('--data='));
 if (dataArg) app.setPath('userData', path.resolve(dataArg.slice(7)));
 // The tests let "system proxy" write to a key of their own instead of the real Windows setting.
 const proxyKey = argv.find((a) => a.startsWith('--proxy-key='))?.slice(12);
+// And the clock they may change is one in a file.
+const pretend = argv.find((a) => a.startsWith('--computer='))?.slice(11);
 // They also bring a release page of their own; only one on this computer is accepted.
 const releases = argv.find((a) => /^--releases=http:\/\/127\.0\.0\.1:\d+$/.test(a))?.slice(11) || selfupdate.HOME;
 app.setAppUserModelId('app.raha.vpn');
@@ -90,6 +93,16 @@ const pool = new Pool({
   workDir: path.join(userDir, 'proxy'), corePath, xrayPath: () => exeOf('xray'),
   getState: () => ({ settings: data.settings, servers: library.proxyServers(data), warp: data.warp }), ruleFiles: () => updates.ruleFiles(rulesDir),
 });
+
+const disguise = new Disguise({ file: path.join(userDir, 'disguise.ini'), ask: (url) => engine.ask(url), ...(pretend && { computer: new PretendComputer(pretend) }) });
+disguise.on('state', (s) => push('disguise', s));
+/** On with the VPN, off with it; while a lost connection is being mended it stays as it is. */
+function syncDisguise(fresh = false) {
+  const { status, mode, warning, blocked } = engine.state;
+  const up = status === 'on' && mode !== 'dns';
+  const want = !data.settings.disguise || quitting ? 'off' : up && !warning ? 'on' : up || status === 'connecting' || blocked ? 'hold' : 'off';
+  return disguise.follow(want, { fresh });
+}
 
 const sites = new SiteProxy({
   sysproxy, onState: () => push('snapshot', snapshot()),
@@ -176,7 +189,7 @@ async function installUpdate() {
 }
 
 /** What a copy that starts in place of this one has to be told again. */
-const keptArgs = () => argv.filter((a) => /^--(data|proxy-key|releases|remote-debugging-port)=|^--(offscreen|disable-gpu)$/.test(a));
+const keptArgs = () => argv.filter((a) => /^--(data|proxy-key|computer|releases|remote-debugging-port)=|^--(offscreen|disable-gpu)$/.test(a));
 
 /** The first start after an update: did it work? Also sweeps away what a broken download left. */
 function afterUpdate() {
@@ -195,7 +208,7 @@ const push = (type, value) => { if (win && !win.isDestroyed()) win.webContents.s
 function snapshot() {
   const mine = new Set(library.proxyServers(data));
   return {
-    settings: data.settings, subs: data.subs, state: engine.state, pool: pool.state, stats, dirty, admin, traffic, sites: { state: sites.state, more: data.settings.rules.map(related), apps: Object.entries(APPS).map(([id, { name, note, own }]) => ({ id, name, note: note && tr(note), own })) },
+    settings: data.settings, subs: data.subs, state: engine.state, disguise: disguise.state, pool: pool.state, stats, dirty, admin, traffic, sites: { state: sites.state, more: data.settings.rules.map(related), apps: Object.entries(APPS).map(([id, { name, note, own }]) => ({ id, name, note: note && tr(note), own })) },
     servers: data.servers.map((x) => { const { outbound, raw, ...s } = x; return { ...s, proxy: mine.has(x), ok: !!outbound, net: isXray({ outbound }) ? outbound.network : undefined, secure: !outbound || isSecure(outbound), unchecked: !!outbound?.tls?.insecure }; }),
     update,
     warp: data.warp && { plus: data.warp.plus, addresses: data.warp.addresses, createdAt: data.warp.createdAt },
@@ -373,6 +386,7 @@ const api = {
     if (touched.includes('launchAtLogin') || touched.includes('startHidden')) applyLogin();
     if (touched.includes('theme')) nativeTheme.themeSource = data.settings.theme;
     if (touched.includes('language')) speak();
+    if (touched.includes('disguise')) syncDisguise();
     changed();
     updateTray();
   },
@@ -610,6 +624,7 @@ const api = {
     library.splitProxy(data);
     if (data.settings.allowLan && !data.settings.lanPassword) data.settings.lanPassword = newPassword();
     dirty = false;
+    syncDisguise();
     changed({ now: true });
     return true;
   },
@@ -620,6 +635,7 @@ const api = {
     if (!app.getApplicationNameForProtocol('tg://')) { reject(new Error(tr('تلگرام روی این سیستم پیدا نشد'))); return; }
     execFile(EXPLORER, [`"tg://socks?server=127.0.0.1&port=${data.settings.mixedPort}"`], { windowsVerbatimArguments: true }, () => resolve());
   }),
+  clockSettings: () => shell.openExternal('ms-settings:dateandtime'),
   openLogs: () => shell.openPath(engine.workDir),
   hide: () => win.hide(),
 };
@@ -635,6 +651,7 @@ let last = 'off';
 engine.on('state', (s) => {
   push('state', { state: s, dirty });
   updateTray();
+  syncDisguise(s.status === 'on' && last !== 'on');
   if (['on', 'off', 'error'].includes(s.status)) syncProxy(); // it may have taken or given back the Windows proxy
   if (s.status === 'on' && last !== 'on') {
     notify(s.warning || tr('وصل شد'));
@@ -727,7 +744,7 @@ async function quit() {
   if (quitting) return;
   quitting = true;
   if (update.state === 'downloading') stopDownload.abort();
-  try { await Promise.all([sites.stop(), engine.disconnect(), pool.stop()]); } catch { /* leaving anyway */ }
+  try { await Promise.all([sites.stop(), engine.disconnect(), pool.stop(), syncDisguise()]); } catch { /* leaving anyway */ }
   clearTimeout(saveTimer);
   store.save();
   app.quit();
@@ -761,7 +778,7 @@ function createWindow() {
     if (data.settings.closeToTray) win.hide(); else quit();
   });
   // Windows is shutting down: a proxy pointing at a dead port would survive the reboot.
-  win.on('session-end', () => { engine.releaseProxySync(); try { sysproxy.clearPacSync(); } catch { /* not set */ } store.save(); });
+  win.on('session-end', () => { engine.releaseProxySync(); try { disguise.restoreSync(); } catch { /* the next start tries again */ } try { sysproxy.clearPacSync(); } catch { /* not set */ } store.save(); });
 }
 
 app.on('second-instance', show);
@@ -779,7 +796,7 @@ app.whenReady().then(async () => {
   updateTray();
   // Open connections do not survive sleep, and programs would only find out minutes later.
   powerMonitor.on('resume', () => setTimeout(() => { engine.wake().catch(() => {}); pool.wake().catch(() => {}); }, 2500));
-  const recovered = Promise.all([engine.recover(), pool.recover()]).catch(() => {});
+  const recovered = Promise.all([engine.recover(), pool.recover(), disguise.recover()]).catch(() => {});
   const versions = Promise.all(Object.entries(CORES).map(async ([kind, { key }]) => {
     const bundled = await updates.coreVersion(path.join(bundledCore, updates.CORES[kind].exe)).catch(() => '');
     // A newer app may ship a newer core than the one downloaded earlier.

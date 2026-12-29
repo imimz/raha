@@ -110,6 +110,13 @@ class Engine extends EventEmitter {
   /** @param {'tunnel'|'direct'} which */
   publicIp(which) { return probe.publicIp(which === 'direct' ? this.runtime.directProbePort : this.runtime.probePort, `${USER}:${this.runtime.clashSecret}`); }
 
+  /** A page by way of the server, as text. */
+  async ask(url) {
+    const r = await probe.get(this.runtime.probePort, url, 8000, `${USER}:${this.runtime.clashSecret}`);
+    if (r.status !== 200) throw new Error(`status ${r.status}`);
+    return r.body;
+  }
+
   // The answer from the moment of connecting does not hold for ever: the network may only come up
   // later (started with Windows), and a server may die. So it is asked again now and then.
   watch(warned) {

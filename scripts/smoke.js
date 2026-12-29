@@ -1,7 +1,7 @@
 'use strict';
 // Drives the real app against the local test server and takes screenshots.
 // Never uses the "tun" mode, and "system proxy" writes to a registry key made for this run, so the
-// machine's own network settings stay untouched.
+// machine's own network settings stay untouched. The clock and country it may change are those in a file.
 // Usage: node scripts/smoke.js <output-dir> [path-to-exe]
 const fs = require('fs'); const path = require('path'); const http = require('http');
 const { spawn } = require('child_process');
@@ -37,9 +37,11 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   const data = path.join(fx.dir, 'app');
   // Whatever this computer speaks, the checks below read Persian.
   fs.mkdirSync(data, { recursive: true }); fs.writeFileSync(path.join(data, 'data.json'), JSON.stringify({ settings: { language: 'fa' } }));
+  const pc = path.join(fx.dir, 'pc.json'); const HOME = { zone: 'Tonga Standard Time', nation: '231' };
+  fs.writeFileSync(pc, JSON.stringify({ ...HOME, automatic: true })); const computer = () => { const { zone, nation } = JSON.parse(fs.readFileSync(pc, 'utf8')); return { zone, nation }; };
   const exe = packed || path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe');
   // The app pauses its live lists while another window covers it; the flag keeps that out of the test.
-  const child = spawn(exe, [...(packed ? [] : [root]), `--data=${data}`, `--proxy-key=${key}`, `--remote-debugging-port=${port}`,
+  const child = spawn(exe, [...(packed ? [] : [root]), `--data=${data}`, `--proxy-key=${key}`, `--computer=${pc}`, `--remote-debugging-port=${port}`,
     // Without the graphics card: where its process cannot start, taking a picture may wait forever.
     '--disable-features=CalculateNativeWinOcclusion', '--disable-gpu', '--offscreen', `--releases=http://127.0.0.1:${sub.address().port}`], { stdio: ['ignore', 'pipe', 'pipe'] });
   let stderr = ''; child.stderr.on('data', (d) => { stderr += d; });
@@ -149,6 +151,16 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
     await fx.sleep(2500);
     check('traffic counter moves', await js('S.traffic.total>0'));
     await shot('3-connected');
+    await js("go('settings')"); await js("$('disguise').scrollIntoView();document.querySelector('#disguise .sw').click()");
+    if (await until('S.disguise.on', 25000)) {
+      check('incognito takes the clock and country of the server', computer().zone !== HOME.zone && computer().nation !== HOME.nation, JSON.stringify(computer()));
+      check('and says so', await until("document.querySelectorAll('#disguise .note').length===2"), await js("$('disguise').textContent"));
+      await js("$('disguise').scrollIntoView()"); await shot('7-disguise'); await js("document.querySelector('#disguise .info').click()"); await shot('7-disguise-help'); await js("$('dlg').close()");
+      await js("go('home')"); check('the home page shows it', await until("/ناشناس در/.test(document.querySelector('main').textContent)")); await shot('3-connected-disguise'); await js("go('settings')");
+    } else check('without an answer from the internet, incognito changes nothing', await js('!!S.disguise.error') && computer().zone === HOME.zone);
+    await js("document.querySelector('#disguise .sw').click()");
+    check('switched off, everything is as before', await until('!S.disguise.on&&!S.settings.disguise') && (await fx.sleep(300), JSON.stringify(computer()) === JSON.stringify(HOME)), JSON.stringify(computer()));
+    await js("raha.call('settings',{disguise:true})");
     clearInterval(load);
     await js("go('apps')");
     check('with no split there is nothing to pick', await js("!document.querySelector('.side .add')&&!$('splitStatus')")); await shot('4-apps-all');
@@ -223,6 +235,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
     await send('Emulation.clearDeviceMetricsOverride');
     await js("raha.call('disconnect')");
     check('disconnects', await until("S.state.status==='off'"));
+    check('the clock and country came back with it', await until('!S.disguise.on') && (await fx.sleep(300), JSON.stringify(computer()) === JSON.stringify(HOME)), JSON.stringify(computer()));
     check('chosen sites go to the proxy without the VPN', await until("S.sites.state==='on'") && (await fetch((await winProxy()).pac).then((r) => r.text())).includes(`127.0.0.1:${mixed}`), JSON.stringify(await winProxy()));
     await js("go('rules')"); check('and the page says so', await until("$('sitesStatus')?.classList.contains('ok')")); await js("$('sitesStatus').scrollIntoView({block:'center'})"); await shot('9-sites');
     await js("raha.call('settings',{sitesViaProxy:false})"); check('it can be switched off', await until("S.sites.state==='off'") && (await winProxy()).pac === ''); await shot('9-sites-off');

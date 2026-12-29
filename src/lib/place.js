@@ -21,4 +21,8 @@ function settle(servers, raw, country, now = Date.now()) {
   for (const s of servers) if (s.raw === raw) { s.asked = now; if (country) s.country = country; }
 }
 
-module.exports = { SITES, countryIn, due, stale, settle };
+/** For "incognito": the address the server shows, and sites that know the city and time zone of an address. */
+const TRACE = 'https://www.cloudflare.com/cdn-cgi/trace';
+const CITIES = ['https://ipinfo.io/json', 'https://ipwho.is/'];
+
+module.exports = { TRACE, CITIES, SITES, countryIn, due, stale, settle };

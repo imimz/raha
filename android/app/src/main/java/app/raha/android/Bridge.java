@@ -66,10 +66,10 @@ final class Bridge {
     private Object answer(int id, String name, JSONArray a) throws Exception {
         Context c = activity;
         switch (name) {
-            case "load": return new JSONObject().put("data", Files.text(Files.data(c))).put("state", State.json()).put("version", version(c)).put("abi", Build.SUPPORTED_ABIS[0])
-                    .put("sdk", Build.VERSION.SDK_INT).put("rules", rules(c)).put("rulesDir", Files.rules(c).getPath()).put("core", core(c)).put("cores", Cores.json(c)).put("pkg", c.getPackageName()).put("connect", MainActivity.takeWish());
+            case "load": if (RahaService.running() == null) Disguise.clean(c); return new JSONObject().put("data", Files.text(Files.data(c))).put("state", State.json()).put("version", version(c)).put("abi", Build.SUPPORTED_ABIS[0])
+                    .put("sdk", Build.VERSION.SDK_INT).put("rules", rules(c)).put("rulesDir", Files.rules(c).getPath()).put("core", core(c)).put("cores", Cores.json(c)).put("disguise", Disguise.info(c)).put("pkg", c.getPackageName()).put("connect", MainActivity.takeWish());
             case "save": Files.write(Files.data(c), a.getString(0)); return null;
-            case "saveRun": Files.write(Files.run(c), a.getString(0)); return null;
+            case "saveRun": Files.write(Files.run(c), a.getString(0)); RahaService.disguise(c); return null;
             case "connect": activity.connect(id); return LATER;
             case "disconnect": RahaService.stop(c); return null;
             case "state": return State.json();
@@ -88,6 +88,9 @@ final class Bridge {
             case "saveFile": activity.saveFile(id, a.getString(0), a.getString(1)); return LATER;
             case "open": activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(a.getString(0)))); return null;
             case "vpnSettings": activity.startActivity(new Intent("android.settings.VPN_SETTINGS")); return null;
+            case "disguise": return Disguise.info(c);
+            case "mockSettings": activity.startActivity(Disguise.settings(c)); return null;
+            case "clockSettings": activity.startActivity(Disguise.clock(c)); return null;
             case "wgKeys": return new JSONObject(Core.wgKeys());
             case "wgPing": return Core.wgPing(a.getString(0));
             case "install": Installer.run(c, a.getString(0), a.getLong(1), a.getString(2)); return null;

@@ -50,6 +50,15 @@
 
 در «تنظیمات»، «زبان / Language» را عوض کن. بار اول رها زبان را از خود دستگاه تشخیص می‌دهد.
 
+### حالت ناشناس
+
+سایت‌ها IP سرورت را می‌بینند، ولی ساعت تهران روی دستگاهت لو می‌دهد کجایی. «حالت ناشناس» در «تنظیمات» این را درست می‌کند. اول خاموش است و فقط تا وقتی VPN وصل است کار می‌کند؛ با قطع شدن، همه‌چیز به حالت قبل برمی‌گردد.
+
+- **ویندوز:** منطقه‌ی زمانی و کشور ویندوز مثل سرور می‌شود و اجازه‌ی مدیر نمی‌خواهد. بعد از وصل شدن، مرورگر را یک بار کامل ببند و باز کن. در این مدت ساعت همه‌ی ویندوز عوض است. بهتر است روش اتصال «تونل» باشد.
+- **اندروید:** موقعیت مکانی گوشی (GPS) شهر سرور می‌شود، فقط با «تونل کامل». یک بار باید در «گزینه‌های توسعه‌دهنده» رها را به عنوان «برنامه‌ی موقعیت ساختگی» انتخاب کنی؛ برنامه قدم‌به‌قدم می‌گوید. اسنپ، نشان و نقشه هم در این مدت تو را در شهر سرور می‌بینند، و بعضی برنامه‌ها می‌فهمند موقعیت ساختگی است. ساعت گوشی را اندروید نمی‌گذارد برنامه عوض کند؛ رها فقط راهش را نشان می‌دهد.
+
+این حالت ردت را کمتر می‌کند، ولی کاملاً ناشناست نمی‌کند: حساب‌هایی که با آن‌ها وارد شده‌ای، کوکی‌ها و زبان مرورگر سر جایشان هستند. جای سرور از داخل خود سرور از `ipinfo.io` (و اگر جواب نداد از `ipwho.is`) پرسیده می‌شود.
+
 ### پرچم سرورها
 
 هر سروری که اضافه کنی، رها یک بار از داخل خودش وصل می‌شود و می‌پرسد آی‌پی‌اش در کدام کشور است (از `cloudflare.com` و اگر جواب نداد از `ipinfo.io`). پرچم همان کشور را نشان می‌دهد، حتی اگر نام کانفیگ ایموجی نداشته باشد یا اشتباه باشد. تا جواب نیامده، پرچم داخل نام نشان داده می‌شود.
@@ -134,6 +143,8 @@ The project path must be short (Windows' 260-character limit) for `npm run dist`
 | `src/lib/engine.js` | connect, reconnect, crash recovery, latency tests |
 | `src/lib/wg.js`, `warp.js` | WireGuard handshake probe, WARP registration and endpoint scan |
 | `src/lib/sysproxy.js` | Windows proxy, with restore of the previous value |
+| `src/lib/disguise.js` | "incognito": time zone and country of the server while connected, and back; on Android `Disguise.java` |
+| `src/lib/zones.js` | main time zone and a place for each country, made by `scripts/zones.js` |
 | `src/lib/selfupdate.js` | finds, downloads and installs new versions of Raha |
 | `src/lib/services.js` | every address the well-known services use |
 | `src/lib/sites.js` | the user's site rules, and the proxy script for browsers |
@@ -171,5 +182,7 @@ The app can take a newer sing-box or Xray without a new version of Raha. Once a 
 Raha is free software under the [GNU GPL v3](LICENSE).
 
 sing-box is licensed under GPLv3 (unmodified, https://github.com/SagerNet/sing-box) and Xray-core (unmodified, https://github.com/XTLS/Xray-core) under MPL-2.0; both licences ship next to the binaries in `resources/core`. The Android app contains the same versions, built from source.
+
+Time zones and coordinates of the countries come from the [tz database](https://www.iana.org/time-zones), which is in the public domain.
 
 QR codes are read with [jsQR](https://github.com/cozmo/jsQR) 1.4.0 (Apache-2.0) and drawn with [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4 (MIT); both are in `src/ui/vendor`, unmodified.

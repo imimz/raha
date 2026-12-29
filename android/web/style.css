@@ -74,6 +74,8 @@ textarea{min-height:92px;padding-block:10px;resize:none;direction:ltr;text-align
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .num{font-weight:700;font-size:17px;font-variant-numeric:tabular-nums}
 .way{display:flex;gap:11px;align-items:center}
+.way>svg{width:20px;height:20px;margin:0 -5px;color:var(--c);flex:none}
+button.way{text-align:start}
 .way i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
 .t{--c:var(--tun)}.d{--c:var(--dir)}
 
@@ -144,13 +146,13 @@ dialog.full .row{margin-bottom:12px}
 dialog.full .app{margin:0}
 dialog.full .list{flex:1;overflow:auto;margin:10px -8px 0;scrollbar-width:none}
 .ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:8px}
-.way{display:grid;justify-items:center;align-content:start;gap:1px;text-align:center;padding:16px 6px 13px;border-radius:17px;background:var(--field);border:1px solid var(--line);line-height:1.6}
-.way svg.i{width:29px;height:29px;color:var(--tun);margin-bottom:5px}
-.way b{font-weight:700;font-size:14.5px}
-.way small{color:var(--dim);font-size:12px}
-.way.main{background:var(--tunfield);border-color:transparent;color:#fff}
-.way.main svg.i,.way.main small{color:inherit}
-.way:active{opacity:.75}
+.ways .way{display:grid;justify-items:center;align-content:start;gap:1px;text-align:center;padding:16px 6px 13px;border-radius:17px;background:var(--field);border:1px solid var(--line);line-height:1.6}
+.ways .way svg.i{width:29px;height:29px;color:var(--tun);margin-bottom:5px}
+.ways .way b{font-weight:700;font-size:14.5px}
+.ways .way small{color:var(--dim);font-size:12px}
+.ways .way.main{background:var(--tunfield);border-color:transparent;color:#fff}
+.ways .way.main svg.i,.ways .way.main small{color:inherit}
+.ways .way:active{opacity:.75}
 .or{display:flex;align-items:center;gap:12px;color:var(--dim);font-size:13px;margin:14px 0 10px}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 dialog.qr canvas{display:block;width:100%;height:auto;border-radius:16px;margin:12px 0 10px}

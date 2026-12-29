@@ -42,6 +42,7 @@ function h(tag, props, ...kids) {
   return el;
 }
 const ICONS = {
+  mask: 'M3 7c3 1.5 6 1.5 9 0 3 1.5 6 1.5 9 0 .5 7-1.5 10-5 10-2 0-3-2-4-2s-2 2-4 2c-3.5 0-5.5-3-5-10zM7 11.5c1-1 2.5-1 3.5 0M13.5 11.5c1-1 2.5-1 3.5 0', 
   qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v3M14 19h3M20 20v.01', 
   home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', servers: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01', apps: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   rules: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6', power: 'M12 3v9M6.5 7a8 8 0 1011 0', wait: 'M12 3a9 9 0 019 9',
@@ -105,7 +106,7 @@ function open(cls, ...kids) {
   if (d.open) shut();
   if ($('toast').parentNode === d) document.body.append($('toast'));
   d.className = cls;
-  d.replaceChildren(...kids);
+  d.replaceChildren(...kids.filter(Boolean));
   d.showModal();
   return d;
 }
@@ -176,6 +177,7 @@ function home() {
     on() && h('section', { class: 'card stack' },
       h('div', { class: 'pair', id: 'speed' }, speed()),
       s.mode !== 'dns' && h('div', { class: 'way t' }, h('i'), h('span', { class: 'grow cut' }, s.mode === 'proxy' ? tr('با پروکسی: ') : tr('با VPN: '), place('tunnel'))),
+      s.disguise && R.disguise.on && h('button', { class: 'way t', onclick: () => go('settings') }, icon('mask'), h('span', { class: 'grow cut' }, tr`موقعیت گوشی: ${townOf(R.disguise)}`)),
       h('div', { class: 'way d' }, h('i'), h('span', { class: 'grow cut' }, s.mode === 'dns' ? tr('IP تو: ') : s.mode === 'proxy' ? tr('بدون پروکسی: ') : tr('بدون VPN: '), place('direct')))));
 }
 /** The local proxy, for programs that can be told to use one; the rest of the phone is left alone. */
@@ -420,6 +422,36 @@ function languageRow() {
   return h('div', { class: 'set' }, words(tr('زبان / Language')), sel);
 }
 
+// --- incognito ---
+/** @param {boolean} first right after switching it on: what is still missing comes before how it works */
+async function disguiseHelp(first = false) {
+  R.disguise = await phone('disguise');
+  const missing = !R.disguise.allowed;
+  const steps = R.disguise.dev ? [tr('۱. دکمه‌ی پایین را بزن تا «گزینه‌های توسعه‌دهنده» باز شود.'), tr('۲. «انتخاب برنامه‌ی موقعیت ساختگی» (Select mock location app) را پیدا کن و بزن.'), tr('۳. «رها» را انتخاب کن و برگرد.')]
+    : [tr('۱. دکمه‌ی پایین را بزن تا «درباره‌ی گوشی» باز شود.'), tr('۲. روی «شماره‌ی ساخت» (Build number) هفت بار پشت هم بزن. در بعضی گوشی‌ها داخل «اطلاعات نرم‌افزار» است.'), tr('۳. برگرد به رها و دوباره همین‌جا بیا تا قدم بعدی را بگویم.')];
+  open('', h('h2', null, first && missing ? tr('یک قدم مانده') : tr('حالت ناشناس')),
+    h('div', { class: 'stack' },
+      !(first && missing) && h('p', null, tr('تا «تونل کامل» وصل است، گوشی به همه‌ی برنامه‌ها می‌گوید در شهر سرور هستی. با قطع شدن VPN، موقعیت واقعی برمی‌گردد.')),
+      missing && [h('p', { class: 'dim' }, tr('اندروید فقط وقتی اجازه‌ی عوض کردن موقعیت را می‌دهد که خودت رها را انتخاب کنی. این کار یک بار است:')), steps.map((x) => h('p', null, x))],
+      h('p', { class: 'dim' }, tr('تا روشن است، اسنپ، نشان، نقشه و برنامه‌ی بانک هم جای تو را اشتباه می‌بینند. بعضی برنامه‌ها هم می‌فهمند موقعیت ساختگی است.')),
+      !(first && missing) && h('p', { class: 'dim' }, tr('ردت را کمتر می‌کند، ولی کاملاً ناشناست نمی‌کند: حساب‌هایی که با آن‌ها وارد شده‌ای و سیم‌کارتت همان است.'))),
+    h('div', { class: 'end' }, missing && h('button', { class: 'btn main', onclick: () => { shut(); phone('mockSettings').catch((e) => toast(e.message, true)); } }, R.disguise.dev ? tr('باز کردن تنظیمات') : tr('باز کردن «درباره‌ی گوشی»')),
+      h('button', { class: missing ? 'btn' : 'btn main', onclick: shut }, missing ? tr('بعداً') : tr('فهمیدم'))));
+}
+const townOf = (d) => `${country(d.country)}${d.city ? tr`، ${d.city}` : ''}`;
+function disguiseSection() {
+  const s = S(); const d = R.disguise;
+  const clockIn = () => phone('clockSettings').catch((e) => toast(e.message, true));
+  return section(tr('حالت ناشناس'),
+    h('label', { class: 'set' }, words(tr('موقعیت گوشی مثل سرور'), tr('برنامه‌ها و سایت‌ها به جای شهر خودت، شهر سرور را می‌بینند')),
+      h('input', { type: 'checkbox', class: 'sw', checked: s.disguise, onchange: (e) => { const yes = e.target.checked; set({ disguise: yes }); if (yes) phone('disguise').then((v) => { R.disguise = v; render(); if (!v.allowed) disguiseHelp(true); }); } })),
+    s.disguise && (!d.allowed ? line(tr('یک قدم مانده'), tr('رها باید در تنظیمات اندروید انتخاب شود؛ بزن تا بگویم چطور'), () => disguiseHelp(true))
+      : h('div', { class: 'set' }, words(d.on ? townOf(d) : s.mode !== 'tun' ? tr('فقط با «تونل کامل»') : on() ? tr('در حال پیدا کردن جای سرور…') : tr('با وصل شدن شروع می‌شود'), d.on ? tr('الان گوشی این‌جا را نشان می‌دهد') : ''))),
+    s.disguise && d.on && !d.clock && line(tr('ساعت گوشی هنوز مثل سرور نیست'), tr`اندروید نمی‌گذارد برنامه ساعت را عوض کند. اگر خواستی، خودت منطقه‌ی زمانی را روی ${d.zone} بگذار`, clockIn),
+    d.away && line(tr('ساعت گوشی را برگردان'), tr`هنوز روی ساعت سرور است؛ قبلاً ${d.away} بود`, clockIn),
+    line(tr('این چه کار می‌کند؟'), '', () => disguiseHelp()));
+}
+
 function settings() {
   const s = S();
   const w = R.data.warp;
@@ -428,6 +460,7 @@ function settings() {
       line(tr('دکمه‌ی رها در بالای گوشی'), tr('در نوار تنظیمات سریع، کنار وای‌فای؛ با یک لمس وصل و قطع می‌شود'), () => offerTile(true), 'plus'),
       line(tr('همیشه روشن و بستن نشتی'), tr('در تنظیمات اندروید: «VPN همیشه روشن» و «مسدود کردن اتصال بدون VPN»'), () => phone('vpnSettings').catch((e) => toast(e.message, true))),
       choose('subInterval', tr('به‌روزرسانی خودکار ساب‌ها'), tr('وقتی برنامه را باز می‌کنی'), [[0, tr('خاموش')], [6, tr('هر ۶ ساعت')], [12, tr('هر ۱۲ ساعت')], [24, tr('هر روز')]])),
+    disguiseSection(),
     section(tr('پروکسی'), field('mixedPort', tr('پورت'), tr('اگر عوضش کنی، در تلگرام هم باید دوباره وصلش کنی'), '2080'),
       toggle('proxyToo', tr('همراه VPN هم روشن باشد'), tr('تا تلگرامی که روی پروکسی گذاشته‌ای با «تونل کامل» هم کار کند'))),
     section(tr('سایت‌های ایرانی و تبلیغ'), toggle('bypassIran', tr('سایت‌های ایرانی بدون VPN'), tr('بانک و سایت‌های داخلی با اینترنت خودت باز می‌شوند')), toggle('blockAds', tr('بستن تبلیغ‌ها'), tr('سایت‌های تبلیغاتی باز نمی‌شوند')),
@@ -506,6 +539,8 @@ function render() {
   });
 }
 $('applyBtn').addEventListener('click', () => act('connect', () => R.connect()));
+// Back from Android's settings, where Raha may have been chosen or the clock changed.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && R.data) phone('disguise').then((v) => { if (JSON.stringify(v) !== JSON.stringify(R.disguise)) { R.disguise = v; render(); } }).catch(() => {}); });
 setInterval(() => { if (page === 'home' && on() && !R.state.warning && R.state.status !== 'connecting' && $('msg')) $('msg').textContent = clock(Date.now() - R.state.since); }, 1000);
 
 window.RahaBack = () => { if ($('dlg').open) { shut(); return true; } if (page !== 'home') { go('home'); return true; } return false; };

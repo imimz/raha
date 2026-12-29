@@ -9,7 +9,10 @@ import org.json.JSONObject;
 
 /** After the phone starts, or after an update, the VPN comes back if the user asked for that. */
 public final class Boot extends BroadcastReceiver {
+    static final String LOOK = "app.raha.android.LOOK"; // see Disguise.alarm
+
     @Override public void onReceive(Context c, Intent i) {
+        Disguise.clean(c);
         boolean boot = Intent.ACTION_BOOT_COMPLETED.equals(i.getAction());
         if (!boot && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) return;
         try {

@@ -6,11 +6,12 @@ const { isXray } = require('../../src/lib/xray');
 const library = require('../../src/lib/library');
 const place = require('../../src/lib/place');
 const warp = require('../../src/lib/warp');
+const { COUNTRIES } = require('../../src/lib/zones');
 const { tr, getLang } = require('../../src/lib/lang');
 
 const DEFAULTS = {
   ...Object.fromEntries(['appMode', 'selected', 'mtu', 'ipv6', 'dnsRemote', 'dnsRemoteCustom', 'dnsDirect', 'dnsDirectCustom', 'dnsMode', 'dnsModeCustom', 'bypassIran', 'blockAds', 'blockQuic',
-    'fragment', 'mux', 'warpMode', 'warpEndpoint', 'testUrl', 'subInterval', 'updateCheck', 'logLevel'].map((k) => [k, WINDOWS[k]])),
+    'fragment', 'mux', 'warpMode', 'warpEndpoint', 'testUrl', 'disguise', 'subInterval', 'updateCheck', 'logLevel'].map((k) => [k, WINDOWS[k]])),
   mode: 'tun', apps: [],
   mixedPort: 2080, proxyToo: false, // the local proxy: a mode of its own, and beside the VPN once it was used
   theme: 'system', boot: false,
@@ -53,6 +54,7 @@ class Logic {
     this.state = got.state;
     this.wish = !!got.connect;
     this.cores = got.cores || this.cores;
+    this.disguise = got.disguise || {};
     this.data = { servers: [], subs: [], warp: null, readBy: '', ...d, settings: known(d.settings) };
     // What a server cannot do is kept in words, and so is what the notification says; both are said again in a new language.
     const other = this.data.language !== getLang();
@@ -174,6 +176,8 @@ class Logic {
     }
     return {
       ...this.finish(built, servers), name: this.serverName(), mode: s.mode, proxyPort, testUrl: s.testUrl, probe: s.mode !== 'dns', boot: s.boot,
+      // Only the whole phone can be somewhere else, so with the proxy or DNS alone it stays where it is.
+      ...(s.disguise && s.mode === 'tun' && { disguise: { trace: place.TRACE, sites: place.CITIES, countries: COUNTRIES } }),
       noAnswer: s.selected === 'auto' ? tr('هیچ‌کدام از سرورها جواب نمی‌دهند.') : tr('سرور جواب نمی‌دهد؛ یکی دیگر را امتحان کن.'),
     };
   }
@@ -461,7 +465,8 @@ class Logic {
       this.state = value;
       if (value.status === 'off') this.dirty = false;
       if (value.status === 'on' && value.delay > 0 && this.wantRules) this.upkeep();
-    } else if (type === 'delay' && this.asked) {
+    } else if (type === 'disguise') this.disguise = value;
+    else if (type === 'delay' && this.asked) {
       const s = this.asked[value.i];
       const now = this.data.servers.find((x) => x.id === s.id); // a refresh may have replaced it
       if (this.locating) { if (value.ms > 0) this.answered = true; else this.silent.push(s); }
