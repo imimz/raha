@@ -5,12 +5,13 @@
 const { EventEmitter } = require('events');
 const { execFile, execFileSync } = require('child_process');
 const fs = require('fs');
-const { ps } = require('./sysproxy');
 const { countryIn, TRACE, CITIES } = require('./place');
 const { COUNTRIES, WINDOWS } = require('./zones');
+const GEO_IDS = require('./geoids');
 const { REG, TZUTIL } = require('./system');
 const { tr } = require('./lang');
 
+const GEO = 'HKCU\\Control Panel\\International\\Geo';
 const windowsName = new Map(Object.entries(WINDOWS).flatMap(([w, l]) => l.split(' ').map((z) => [z, w])));
 
 /** Where an address is, from the answer of either site; null if it does not say. */
@@ -25,22 +26,26 @@ function placeIn(text) {
 }
 const byCountry = (country) => (Object.hasOwn(COUNTRIES, country) ? { country, city: '', zone: COUNTRIES[country][0] } : null);
 
-/** What of Windows this needs. Neither the time zone nor the country asks for an administrator. */
+/** What of Windows this needs. Neither the time zone nor the country asks for an administrator. Without PowerShell, which may take half a minute on a slow computer. */
 class Computer {
   run(file, args) {
     return new Promise((resolve, reject) => { execFile(file, args, { windowsHide: true, timeout: 10000 }, (e, out) => (e ? reject(e) : resolve(out.trim()))); });
   }
 
   async read() {
-    const [zone, geo] = await Promise.all([this.run(TZUTIL, ['/g']), this.run(REG, ['query', 'HKCU\\Control Panel\\International\\Geo', '/v', 'Nation']).catch(() => '')]);
-    return { zone, nation: /Nation\s+REG_SZ\s+(\d+)/.exec(geo)?.[1] || '' };
+    const [zone, geo] = await Promise.all([this.run(TZUTIL, ['/g']), this.run(REG, ['query', GEO]).catch(() => '')]);
+    return { zone, nation: /\bNation\s+REG_SZ\s+(\d+)/.exec(geo)?.[1] || '', name: /\bName\s+REG_SZ\s+(\w+)/.exec(geo)?.[1] || '' };
   }
 
   async setZone(zone) { await this.run(TZUTIL, ['/s', zone]); }
   setZoneSync(zone) { execFileSync(TZUTIL, ['/s', zone], { windowsHide: true, timeout: 3000 }); }
   readZoneSync() { return execFileSync(TZUTIL, ['/g'], { windowsHide: true, timeout: 3000, encoding: 'utf8' }).trim(); }
-  async nationOf(country) { return ps(`[Globalization.RegionInfo]::new('${country}').GeoId`); }
-  async setNation(id) { await ps(`Set-WinHomeLocation -GeoId ${Number(id)}`); }
+  nationOf(country) { return String(GEO_IDS[country] || ''); }
+  /** The two values Windows' own settings page writes; the name came with Windows 10, and stays out where there was none. */
+  async setNation({ nation, name }) {
+    await this.run(REG, ['add', GEO, '/v', 'Nation', '/t', 'REG_SZ', '/d', nation, '/f']);
+    if (name) await this.run(REG, ['add', GEO, '/v', 'Name', '/t', 'REG_SZ', '/d', name, '/f']);
+  }
   /** Whether Windows sets the zone by itself, from where the computer is; it may undo ours. */
   async automatic() { return /Start\s+REG_DWORD\s+0x3\b/.test(await this.run(REG, ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\tzautoupdate', '/v', 'Start']).catch(() => '')); }
 }
@@ -55,15 +60,15 @@ class PretendComputer {
   readZoneSync() { return this.readAll().zone; }
   setZoneSync(zone) { this.put({ zone }); }
   async setZone(zone) { if (this.readAll().refuse) throw new Error('refused'); this.put({ zone }); }
-  async nationOf(country) { return String(country.charCodeAt(0) * 100 + country.charCodeAt(1)); }
-  async setNation(nation) { this.put({ nation }); }
+  nationOf(country) { return String(country.charCodeAt(0) * 100 + country.charCodeAt(1)); }
+  async setNation({ nation }) { this.put({ nation }); }
   async automatic() { return !!this.readAll().automatic; }
 }
 
 // An INI file because the uninstaller has to read it as well, see build/installer.nsh.
-const toIni = (o) => Object.entries(o).map(([k, v]) => `[${k}]\r\nzone=${v.zone}\r\nnation=${v.nation}\r\n`).join('');
+const toIni = (o) => Object.entries(o).map(([k, v]) => `[${k}]\r\nzone=${v.zone}\r\nnation=${v.nation}\r\nname=${v.name || ''}\r\n`).join('');
 function fromIni(text) {
-  const part = (name) => { const m = new RegExp(`\\[${name}\\]\\r?\\nzone=(.*)\\r?\\nnation=(\\d*)`).exec(text); return m && { zone: m[1].trim(), nation: m[2] }; };
+  const part = (name) => { const m = new RegExp(`\\[${name}\\]\\r?\\nzone=(.*)\\r?\\nnation=(\\d*)\\r?\\nname=(\\w*)`).exec(text); return m && { zone: m[1].trim(), nation: m[2], name: m[3] }; };
   const [before, ours] = [part('before'), part('ours')];
   return before?.zone && ours ? { before, ours } : null;
 }
@@ -113,11 +118,11 @@ class Disguise extends EventEmitter {
     const now = await this.computer.read();
     const held = this.kept();
     // Whatever is not ours was put there by the user, and is what they get back.
-    const before = held ? { zone: now.zone === held.ours.zone ? held.before.zone : now.zone, nation: now.nation === held.ours.nation ? held.before.nation : now.nation } : now;
-    const ours = { zone: windowsName.get(place.zone), nation: before.nation && await this.computer.nationOf(place.country).catch(() => '') };
+    const before = held ? { zone: now.zone === held.ours.zone ? held.before.zone : now.zone, ...(now.nation === held.ours.nation ? { nation: held.before.nation, name: held.before.name } : { nation: now.nation, name: now.name }) } : now;
+    const ours = { zone: windowsName.get(place.zone), nation: before.nation && this.computer.nationOf(place.country), name: before.name && place.country };
     fs.writeFileSync(this.file, toIni({ before, ours }), { flush: true });
     if (now.zone !== ours.zone) await this.computer.setZone(ours.zone);
-    if (ours.nation && now.nation !== ours.nation) await this.computer.setNation(ours.nation).catch(() => {}); // sites do not see it, some programs do
+    if (ours.nation && now.nation !== ours.nation) await this.computer.setNation(ours).catch(() => {}); // sites do not see it, some programs do
     this.setState({ on: true, ...place, automatic: await this.computer.automatic() });
   }
 
@@ -128,7 +133,7 @@ class Disguise extends EventEmitter {
     if (held) {
       const now = await this.computer.read();
       if (now.zone === held.ours.zone && now.zone !== held.before.zone) await this.computer.setZone(held.before.zone);
-      if (held.before.nation && now.nation === held.ours.nation && now.nation !== held.before.nation) await this.computer.setNation(held.before.nation).catch(() => {});
+      if (held.before.nation && now.nation === held.ours.nation && now.nation !== held.before.nation) await this.computer.setNation(held.before).catch(() => {});
       fs.rmSync(this.file, { force: true });
     }
     if (this.state.on || this.state.error) this.setState({ on: false });

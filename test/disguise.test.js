@@ -147,7 +147,8 @@ test('the real Windows is read, and set to what it already has', { skip: process
   assert.ok(was.zone);
   assert.equal(was.zone, pc.readZoneSync());
   await pc.setZone(was.zone);
-  assert.equal(await pc.nationOf('DE'), '94');
+  if (was.nation) await pc.setNation(was);
+  assert.equal(pc.nationOf('DE'), '94');
   assert.equal(typeof await pc.automatic(), 'boolean');
   assert.deepEqual(await pc.read(), was);
 });
@@ -158,7 +159,7 @@ test('the real Windows goes to Germany and back', { skip: process.platform !== '
   const pc = new Computer(); const was = await pc.read();
   const d = new Disguise({ file, ask: async (u) => BERLIN[u], computer: pc });
   await d.follow('on');
-  assert.deepEqual(await pc.read(), { zone: DE.zone, nation: '94' });
+  assert.deepEqual(await pc.read(), { zone: DE.zone, nation: '94', name: was.name && 'DE' });
   await d.follow('off');
   assert.deepEqual(await pc.read(), was);
 });
