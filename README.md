@@ -9,8 +9,8 @@
 <p align="center" dir="ltr">A free, open-source V2Ray, WireGuard and WARP client for Windows 10/11 and Android 7+, in English and Persian.</p>
 
 <p align="center">
-<a href="https://github.com/imimz/raha/releases/download/v1.15.0/Raha-Setup-1.15.0.exe"><img height="36" alt="دانلود برای ویندوز" src="https://img.shields.io/badge/Windows-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8%2BPC9zdmc%2B"></a>
-<a href="https://github.com/imimz/raha/releases/download/v1.15.0/Raha-Android-1.15.0.apk"><img height="36" alt="دانلود برای اندروید" src="https://img.shields.io/badge/Android-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=android&amp;logoColor=white"></a>
+<a href="https://github.com/imimz/raha/releases/download/v1.16.0/Raha-Setup-1.16.0.exe"><img height="36" alt="دانلود برای ویندوز" src="https://img.shields.io/badge/Windows-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8%2BPC9zdmc%2B"></a>
+<a href="https://github.com/imimz/raha/releases/download/v1.16.0/Raha-Android-1.16.0.apk"><img height="36" alt="دانلود برای اندروید" src="https://img.shields.io/badge/Android-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=android&amp;logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -18,7 +18,7 @@
 <a href="https://github.com/imimz/raha/releases"><img alt="تعداد دانلود" src="https://img.shields.io/github/downloads/imimz/raha/total?style=flat-square&amp;label=downloads&amp;color=10796d"></a>
 </p>
 
-<p align="center"><a href="https://github.com/imimz/raha/releases/download/v1.15.0/Raha-Portable-1.15.0.exe">ویندوز بدون نصب</a> · <a href="https://github.com/imimz/raha/releases">همه‌ی نسخه‌ها</a></p>
+<p align="center"><a href="https://github.com/imimz/raha/releases/download/v1.16.0/Raha-Portable-1.16.0.exe">ویندوز بدون نصب</a> · <a href="https://github.com/imimz/raha/releases">همه‌ی نسخه‌ها</a></p>
 
 ![رها: فهرست سرورها و برنامه‌های معروف](shots/raha-1.8.1.png)
 
