@@ -12,11 +12,13 @@ const { Pool } = require('../src/lib/pool');
 const { DEFAULTS } = require('../src/lib/config');
 const { parseText } = require('../src/lib/parser');
 const { generateKeys, wgPing, blake2s } = require('../src/lib/wg');
-const { SystemProxy, ps } = require('../src/lib/sysproxy');
 const warpLib = require('../src/lib/warp');
 
-const corePath = path.join(__dirname, '..', 'resources', 'core', 'sing-box.exe');
-const xrayPath = path.join(path.dirname(corePath), 'xray.exe');
+const LINUX = process.platform === 'linux';
+const EXE = LINUX ? '' : '.exe';
+const CURL = `curl${EXE}`;
+const corePath = path.join(__dirname, '..', 'resources', 'core', `sing-box${EXE}`);
+const xrayPath = path.join(path.dirname(corePath), `xray${EXE}`);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'raha-e2e-'));
 const UUID = 'bf000d23-0752-40b4-affe-68f7707a9661';
 const HIDDEN = '203.0.113.10';
@@ -26,7 +28,7 @@ const gen = (...a) => execFileSync(corePath, ['generate', ...a], { encoding: 'ut
 let web; let tls; let server; let servers; let webPort; let ports; let wgClient; let wgServer;
 const fakeProxy = { set: async (port) => { fakeProxy.port = port; return { ours: port, before: 1 }; }, restore: async () => { fakeProxy.restored = (fakeProxy.restored || 0) + 1; } };
 
-const curl = (proxyPort, url, exe = 'curl.exe', max = 4) => new Promise((resolve) => {
+const curl = (proxyPort, url, exe = CURL, max = 4) => new Promise((resolve) => {
   execFile(exe, ['-s', '-f', '-m', String(max), '-x', `http://127.0.0.1:${proxyPort}`, url], { windowsHide: true }, (e, out) => resolve(e ? null : out));
 });
 
@@ -120,5 +122,5 @@ async function cleanup() {
   await sleep(300);
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 300 });
 }
-const ctx = { test, assert, fs, os, path, http, execFile, dir, HIDDEN, corePath, xrayPath, curl, makeEngine, makePool, setup, cleanup, freePort, portFree, sleep, fakeProxy };
+const ctx = { LINUX, EXE, CURL, test, assert, fs, os, path, http, execFile, dir, HIDDEN, corePath, xrayPath, curl, makeEngine, makePool, setup, cleanup, freePort, portFree, sleep, fakeProxy };
 module.exports = ctx;

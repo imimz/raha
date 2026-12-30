@@ -31,7 +31,7 @@ function accepted(exe, config) {
   const f = path.join(dir, `${n++}.json`);
   fs.writeFileSync(f, config.replace(/"@p(\d+)"/g, (_, i) => 20000 + Number(i)).replace(/@secret/g, 'x'.repeat(32)));
   const args = exe === 'xray.exe' ? ['run', '-test', '-c', f] : ['check', '-c', f];
-  try { execFileSync(path.join(CORE, exe), args, { stdio: 'pipe', windowsHide: true }); return ''; } catch (e) { return `${e.stderr}${e.stdout}` || e.message; }
+  try { execFileSync(path.join(CORE, process.platform === 'linux' ? exe.replace('.exe', '') : exe), args, { stdio: 'pipe', windowsHide: true }); return ''; } catch (e) { return `${e.stderr}${e.stdout}` || e.message; }
 }
 
 async function make(data, answers = {}) {

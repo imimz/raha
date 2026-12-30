@@ -41,7 +41,7 @@ test('the script sends only the chosen sites to the proxy', () => {
   for (const h of ['google.com', 'notinstagram.com', 'instagram.com.evil.net', 'www.only.example.org', 'off.com', 'direct.com', '1.2.3.4', 'localhost']) assert.equal(ask(h), 'DIRECT', h);
 });
 
-test('Windows setting: set, follows changes, steps aside for others, and is removed', async () => {
+test('Windows setting: set, follows changes, steps aside for others, and is removed', { skip: process.platform !== 'win32' }, async () => {
   const key = `HKCU:\\Software\\RahaTest-sites-${process.pid}`; // never the real key
   await ps(`New-Item -Path '${key}' -Force|Out-Null;Set-ItemProperty '${key}' ProxyEnable 0 -Type DWord`);
   const sysproxy = new SystemProxy({ key });
@@ -86,7 +86,7 @@ test('it notices by itself when another program lets go of the proxy', async () 
   await s.stop(); assert.equal(now.pac, ''); assert.equal(s.state, 'off');
 });
 
-test('well-known programs: all have a site, and what needs it gets the plain setting as well', async () => {
+test('well-known programs: all have a site, and what needs it gets the plain setting as well', { skip: process.platform !== 'win32' }, async () => {
   for (const a of Object.values(APPS)) assert.equal(clean(a.site), a.site);
   const key = `HKCU:\\Software\\RahaTest-apps-${process.pid}`;
   await ps(`New-Item -Path '${key}' -Force|Out-Null;Set-ItemProperty '${key}' ProxyEnable 0 -Type DWord;Set-ItemProperty '${key}' ProxyServer 'mine:1';Set-ItemProperty '${key}' ProxyOverride 'x.y'`);

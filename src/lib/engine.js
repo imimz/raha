@@ -9,6 +9,7 @@ const { buildConfig, USER } = require('./config');
 const { dropInvalid, testServers } = require('./bench');
 const { Meter } = require('./meter');
 const { IPCONFIG } = require('./system');
+const { LINUX } = require('./os');
 const { isXray } = require('./xray');
 const probe = require('./probe');
 const { tr } = require('./lang');
@@ -20,7 +21,8 @@ const noAnswer = (servers) => (servers.length === 1 && servers[0].outbound.stric
 class Engine extends EventEmitter {
   /**
    * @param {object} o { workDir, corePath: () => string, xrayPath: () => string, getState: () => ({settings, servers, warp}),
-   *                     sysproxy, isAdmin, ruleFiles: () => object }
+   *                     sysproxy, isAdmin, ruleFiles: () => object,
+   *                     launch: what starts the core of a tunnel, see Core }
    */
   constructor(o) {
     super();
@@ -154,7 +156,7 @@ class Engine extends EventEmitter {
   }
 
   // Fake or tunnel-only DNS answers must not outlive the tunnel.
-  flushDns() { execFile(IPCONFIG, ['/flushdns'], { windowsHide: true }, () => {}); }
+  flushDns() { execFile(...(LINUX ? ['resolvectl', ['flush-caches']] : [IPCONFIG, ['/flushdns']]), { windowsHide: true }, () => {}); }
 
   /** Servers for this connection, without those the core refuses. */
   async pickServers(settings, servers) {
@@ -181,7 +183,7 @@ class Engine extends EventEmitter {
       const chosen = await this.pickServers(settings, servers);
       await this.teardown({ keepProxy: settings.mode === 'proxy' });
       if (stale()) return;
-      const core = new Core({ corePath: this.corePath(), workDir: this.workDir });
+      const core = new Core({ corePath: this.corePath(), workDir: this.workDir, ...(tun && this.launch && { launch: this.launch }) });
       // All at once: asking one by one can return the same port twice.
       const viaXray = chosen.filter(isXray).length;
       const [clashPort, probePort, directProbePort, spare, ...bridged] = await freePorts(4 + (viaXray && viaXray + 1));

@@ -9,7 +9,7 @@ const { Core, XrayCore } = require('../src/lib/core');
 const { parseLink } = require('../src/lib/parser');
 const { generateKeys } = require('../src/lib/wg');
 
-const corePath = path.join(__dirname, '..', 'resources', 'core', 'sing-box.exe');
+const corePath = path.join(__dirname, '..', 'resources', 'core', process.platform === 'linux' ? 'sing-box' : 'sing-box.exe');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'raha-cfg-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -27,8 +27,9 @@ const hy = { id: 'b', ...parseLink('hy2://pw@1.2.3.4:443?sni=x.com') };
 const wg = { id: 'c', ...parseLink(`wg://${encodeURIComponent(keys.privateKey)}@5.6.7.8:51820?publickey=${encodeURIComponent(peer.publicKey)}&address=10.0.0.2/32`) };
 const xh = { id: 'x', ...parseLink(`vless://bf000d23-0752-40b4-affe-68f7707a9661@up.example.com:443?security=tls&type=xhttp&extra=${encodeURIComponent('{"downloadSettings":{"address":"down.example.com","port":443,"network":"xhttp","security":"tls","tlsSettings":{"allowInsecure":true}}}')}`) };
 const kcp = { id: 'k', ...parseLink('vless://bf000d23-0752-40b4-affe-68f7707a9661@10.9.8.7:443?type=kcp&seed=a&headerType=utp') };
-const apps = [{ path: 'C:\\Program Files (x86)\\Steam\\steam.exe', folder: true }, { path: 'C:\\x\\a.exe' }];
-const runtime = { clashPort: 19090, clashSecret: 's', probePort: 19091, directProbePort: 19092, ruleFiles: rs, corePath, xrayPath: path.join(path.dirname(corePath), 'xray.exe'), dialPort: 19093, xrayPorts: [19094, 19095] };
+const LINUX = process.platform === 'linux';
+const apps = LINUX ? [{ path: '/home/u/.local/share/Steam', folder: true }, { path: '/usr/bin/a' }] : [{ path: 'C:\\Program Files (x86)\\Steam\\steam.exe', folder: true }, { path: 'C:\\x\\a.exe' }];
+const runtime = { clashPort: 19090, clashSecret: 's', probePort: 19091, directProbePort: 19092, ruleFiles: rs, corePath, xrayPath: path.join(path.dirname(corePath), process.platform === 'linux' ? 'xray' : 'xray.exe'), dialPort: 19093, xrayPorts: [19094, 19095], lan: ['127.0.0.2', '127.0.0.3'] };
 const build = (settings, servers = [vless], w = warp) => buildConfig({ settings, servers, warp: w, runtime });
 
 const cases = [];
@@ -67,6 +68,11 @@ test('Steam scenario: only the chosen app is tunnelled, all else stays direct', 
   assert.equal(config.route.final, 'direct');
   const r = config.route.rules.find((x) => x.outbound === 'proxy' && x.process_path_regex);
   const re = (p) => r.process_path_regex.some((x) => new RegExp(x.replace('(?i)', ''), 'i').test(p));
+  if (LINUX) {
+    assert.ok(re('/home/u/.local/share/Steam/ubuntu12_32/steam') && re('/usr/bin/a'));
+    assert.ok(!re('/home/u/.local/share/Steam2/x') && !re('/usr/bin/ab') && !re('/x/usr/bin/a'));
+    return;
+  }
   assert.ok(re('c:\\program files (x86)\\steam\\steamapps\\common\\Dota 2\\dota2.exe'));
   assert.ok(re('C:\\Program Files (x86)\\Steam\\bin\\cef\\steamwebhelper.exe'));
   assert.ok(!re('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'));
@@ -156,7 +162,7 @@ test('sharing on the network needs a password; the app\'s own ports always do', 
 });
 
 test('exact app regex escapes special characters', () => {
-  const re = new RegExp(appRegex({ path: 'C:\\a (1)\\b+c.exe' }).replace('(?i)', ''), 'i');
+  const re = new RegExp(appRegex({ path: 'C:\\a (1)\\b+c.exe' }, false).replace('(?i)', ''), 'i');
   assert.ok(re.test('c:\\A (1)\\B+C.exe'));
   assert.ok(!re.test('C:\\a (1)\\bbc.exe'));
 });

@@ -52,7 +52,7 @@ test('VMess over TLS works against an Xray server, whatever cipher the link name
   assert.equal(await curl(e.runtime.systemPort, url), 'through-the-tunnel'); await e.disconnect();
 });
 
-test('ports are found although Windows keeps the ones it hands out from UDP', async () => {
+test('ports are found although Windows keeps the ones it hands out from UDP', { skip: process.platform !== 'win32' }, async () => {
   const real = dgram.createSocket; let refused = 0;
   dgram.createSocket = (...a) => { const s = real(...a); const bind = s.bind.bind(s); s.bind = (port, ...b) => { if (port >= 49152) { refused++; setImmediate(() => s.emit('error', new Error('EACCES'))); } else bind(port, ...b); return s; }; return s; };
   try { const l = await freePorts(12); assert.equal(new Set(l).size, 12); assert.ok(l.every((p) => p < 49152)); assert.ok(refused); } finally { dgram.createSocket = real; }

@@ -8,7 +8,7 @@ const fs = require('fs');
 const { countryIn, TRACE, CITIES } = require('./place');
 const { COUNTRIES, WINDOWS } = require('./zones');
 const GEO_IDS = require('./geoids');
-const { REG, TZUTIL } = require('./system');
+const { REG, TZUTIL, cleanEnv } = require('./system');
 const { tr } = require('./lang');
 
 const GEO = 'HKCU\\Control Panel\\International\\Geo';
@@ -40,6 +40,8 @@ class Computer {
   async setZone(zone) { await this.run(TZUTIL, ['/s', zone]); }
   setZoneSync(zone) { execFileSync(TZUTIL, ['/s', zone], { windowsHide: true, timeout: 3000 }); }
   readZoneSync() { return execFileSync(TZUTIL, ['/g'], { windowsHide: true, timeout: 3000, encoding: 'utf8' }).trim(); }
+  /** How this computer calls the time zone of a place. */
+  zoneOf(place) { return windowsName.get(place.zone); }
   nationOf(country) { return String(GEO_IDS[country] || ''); }
   /** The two values Windows' own settings page writes; the name came with Windows 10, and stays out where there was none. */
   async setNation({ nation, name }) {
@@ -48,6 +50,28 @@ class Computer {
   }
   /** Whether Windows sets the zone by itself, from where the computer is; it may undo ours. */
   async automatic() { return /Start\s+REG_DWORD\s+0x3\b/.test(await this.run(REG, ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\tzautoupdate', '/v', 'Start']).catch(() => '')); }
+}
+
+/** Linux has a time zone by its usual name and no country. Changing it needs the helper that runs as root, which also puts it back if Raha dies. */
+const AUTO = ['org.gnome.desktop.datetime', 'automatic-timezone'];
+class LinuxComputer {
+  /** @param {Tunnel} tunnel see lib/tunnel.js */
+  constructor(tunnel) { this.tunnel = tunnel; }
+
+  readZoneSync() { return fs.readlinkSync('/etc/localtime').replace(/^.*\/zoneinfo\//, ''); }
+  async read() { return { zone: this.readZoneSync(), nation: '', name: '' }; }
+  async setZone(zone) {
+    // Asked every few minutes; the user should not be.
+    if (this.tunnel.refused) throw new Error('refused');
+    await this.tunnel.start();
+    await this.tunnel.zone(zone);
+  }
+  setZoneSync() { /* the helper does it once Raha is gone */ }
+  zoneOf(place) { return place.zone; }
+  nationOf() { return ''; }
+  async setNation() { /* there is none */ }
+  automatic() { return new Promise((resolve) => { execFile('gsettings', ['get', ...AUTO], { timeout: 5000, env: cleanEnv() }, (e, out) => resolve(!e && /true/.test(out))); }); }
+  stopAutomatic() { return new Promise((resolve, reject) => { execFile('gsettings', ['set', ...AUTO, 'false'], { timeout: 5000, env: cleanEnv() }, (e) => (e ? reject(e) : resolve())); }); }
 }
 
 /** For the tests: a computer in a file. The clock of the one they run on is not theirs to change. */
@@ -60,6 +84,7 @@ class PretendComputer {
   readZoneSync() { return this.readAll().zone; }
   setZoneSync(zone) { this.put({ zone }); }
   async setZone(zone) { if (this.readAll().refuse) throw new Error('refused'); this.put({ zone }); }
+  zoneOf(place) { return windowsName.get(place.zone); }
   nationOf(country) { return String(country.charCodeAt(0) * 100 + country.charCodeAt(1)); }
   async setNation({ nation }) { this.put({ nation }); }
   async automatic() { return !!this.readAll().automatic; }
@@ -119,7 +144,7 @@ class Disguise extends EventEmitter {
     const held = this.kept();
     // Whatever is not ours was put there by the user, and is what they get back.
     const before = held ? { zone: now.zone === held.ours.zone ? held.before.zone : now.zone, ...(now.nation === held.ours.nation ? { nation: held.before.nation, name: held.before.name } : { nation: now.nation, name: now.name }) } : now;
-    const ours = { zone: windowsName.get(place.zone), nation: before.nation && this.computer.nationOf(place.country), name: before.name && place.country };
+    const ours = { zone: this.computer.zoneOf(place), nation: before.nation && this.computer.nationOf(place.country), name: before.name && place.country };
     fs.writeFileSync(this.file, toIni({ before, ours }), { flush: true });
     if (now.zone !== ours.zone) await this.computer.setZone(ours.zone);
     if (ours.nation && now.nation !== ours.nation) await this.computer.setNation(ours).catch(() => {}); // sites do not see it, some programs do
@@ -150,4 +175,4 @@ class Disguise extends EventEmitter {
   }
 }
 
-module.exports = { Disguise, Computer, PretendComputer, placeIn, byCountry, windowsName };
+module.exports = { Disguise, Computer, LinuxComputer, PretendComputer, placeIn, byCountry, windowsName };

@@ -1,15 +1,17 @@
 'use strict';
 // Drives the real app against the local test server and takes screenshots.
-// Never uses the "tun" mode, and "system proxy" writes to a registry key made for this run, so the
+// Never uses the "tun" mode (except on a Linux of GitHub, at the end), and "system proxy" writes to a registry key (on Linux a file) made for this run, so the
 // machine's own network settings stay untouched. The clock and country it may change are those in a file.
 // Usage: node scripts/smoke.js <output-dir> [path-to-exe]
 const fs = require('fs'); const path = require('path'); const http = require('http');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const fx = require('../test/fixture');
 const startXray = require('../test/xray-server');
 const { SystemProxy, ps } = require('../src/lib/sysproxy');
+const { DeskProxy } = require('../src/lib/desk');
 
-const key = `HKCU:\\Software\\RahaSmoke-${process.pid}`;
+const { LINUX } = fx;
+const key = LINUX ? path.join(fx.dir, `RahaSmoke-${process.pid}.json`) : `HKCU:\\Software\\RahaSmoke-${process.pid}`;
 
 const out = path.resolve(process.argv[2]);
 const packed = process.argv[3];
@@ -20,13 +22,13 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
 
 (async () => {
   await fx.setup();
-  await ps(`New-Item -Path '${key}' -Force|Out-Null;Set-ItemProperty '${key}' ProxyEnable 0 -Type DWord`);
-  const winProxy = () => new SystemProxy({ key }).read();
+  if (!LINUX) await ps(`New-Item -Path '${key}' -Force|Out-Null;Set-ItemProperty '${key}' ProxyEnable 0 -Type DWord`);
+  const winProxy = () => new (LINUX ? DeskProxy : SystemProxy)({ key }).read();
   const xr = await startXray();
   const PICK = ['xtls', 'xreality', 'kcpvmess']; // by way of Xray
   let published = '99.1.0';
   const sub = http.createServer((q, r) => {
-    if (q.url.startsWith('/latest/')) { r.end(['Setup', 'Portable'].map((k) => `${'0'.repeat(64)}  Raha-${k}-${published}.exe\n`).join('')); return; }
+    if (q.url.startsWith('/latest/')) { r.end(['Setup-#.exe', 'Portable-#.exe', 'Linux-#.AppImage', 'Linux-#.deb'].map((k) => `${'0'.repeat(64)}  Raha-${k.replace('#', published)}\n`).join('')); return; }
     if (q.url.startsWith('/download/')) { r.setHeader('content-length', 150e6); if (q.method === 'HEAD') r.end(); else r.write(Buffer.alloc(30e6)); return; }
     r.setHeader('subscription-userinfo', `upload=1073741824; download=21474836480; total=107374182400; expire=${Math.floor(Date.now() / 1000) + 23 * 86400}`);
     r.setHeader('profile-title', `base64:${Buffer.from('ساب آزمایشی').toString('base64')}`);
@@ -39,11 +41,11 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   fs.mkdirSync(data, { recursive: true }); fs.writeFileSync(path.join(data, 'data.json'), JSON.stringify({ settings: { language: 'fa' } }));
   const pc = path.join(fx.dir, 'pc.json'); const HOME = { zone: 'Tonga Standard Time', nation: '231' };
   fs.writeFileSync(pc, JSON.stringify({ ...HOME, automatic: true })); const computer = () => { const { zone, nation } = JSON.parse(fs.readFileSync(pc, 'utf8')); return { zone, nation }; };
-  const exe = packed || path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe');
+  const exe = packed || path.join(root, 'node_modules', 'electron', 'dist', LINUX ? 'electron' : 'electron.exe');
   // The app pauses its live lists while another window covers it; the flag keeps that out of the test.
   const child = spawn(exe, [...(packed ? [] : [root]), `--data=${data}`, `--proxy-key=${key}`, `--computer=${pc}`, `--remote-debugging-port=${port}`,
     // Without the graphics card: where its process cannot start, taking a picture may wait forever.
-    '--disable-features=CalculateNativeWinOcclusion', '--disable-gpu', '--offscreen', `--releases=http://127.0.0.1:${sub.address().port}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+    '--disable-features=CalculateNativeWinOcclusion', '--disable-gpu', ...(LINUX ? [] : ['--offscreen']), `--releases=http://127.0.0.1:${sub.address().port}`], { stdio: ['ignore', 'pipe', 'pipe'] });
   let stderr = ''; child.stderr.on('data', (d) => { stderr += d; });
   let ws; let n = 0; const wait = new Map();
   const send = (method, params = {}) => new Promise((resolve, reject) => {
@@ -180,7 +182,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
     check('picked apps are on the VPN side', await until("document.querySelectorAll('.side.t .app').length===S.settings.apps.length&&S.settings.appMode==='only'"));
     check('the page says the tunnel mode is missing', await js("$('splitStatus').classList.contains('need')&&/تونل/.test($('splitStatus').querySelector('.btn.main').textContent)"));
     check('only one bar asks for the next step', await until("S.dirty&&$('apply').hidden"));
-    check('Raha is not offered as an app', await js("!appList.some(a=>/\\\\(electron|raha)\\.exe$/i.test(a.path)&&a.path.toLowerCase()==="+JSON.stringify(exe.toLowerCase())+")"));
+    check('Raha is not offered as an app', await js("!appList.some(a=>/\\\\(electron|raha)\\.exe$/i.test(a.path)&&a.path.toLowerCase()==="+JSON.stringify(exe.toLowerCase())+")&&!appList.some(a=>S.linux&&a.path.startsWith('/opt/Raha'))"));
     await js("go('home')"); check('change asks for a reconnect', await until("S.dirty&&!$('apply').hidden")); await js("go('apps')");
     await shot('4-apps');
     await js("[...document.querySelectorAll('.opt')].find(b=>b.textContent.includes('به‌جز')).click()");
@@ -242,8 +244,8 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
     await js("raha.call('settings',{sitesViaProxy:true})"); await until("S.sites.state==='on'");
     await js("ui.tab='apps';go('proxy')"); await js("document.querySelector('[data-known=discord]').click()");
     check('a well-known program is switched on', await until("S.settings.proxyApps.join()==='discord'") && await until("S.sites.state==='on'"));
-    let plain = await winProxy(); for (let i = 0; i < 16 && plain.enable !== 1; i++) { await fx.sleep(500); plain = await winProxy(); }
-    check('and gets the plain setting too', plain.enable === 1 && /^127\.20\.80\.1:/.test(plain.server) && (await fetch(plain.pac).then((r) => r.text())).includes('discord.gg'), JSON.stringify(plain));
+    let plain = await winProxy(); for (let i = 0; i < 16 && (LINUX ? !(await fetch(plain.pac).then((r) => r.text(), () => '')).includes('discord.gg') : plain.enable !== 1); i++) { await fx.sleep(500); plain = await winProxy(); }
+    check(LINUX ? 'its addresses are in the script' : 'and gets the plain setting too', (LINUX ? plain.enable === 0 : plain.enable === 1 && /^127\.20\.80\.1:/.test(plain.server)) && (await fetch(plain.pac).then((r) => r.text())).includes('discord.gg'), JSON.stringify(plain));
     await shot('9-known');
     check('every known program has its logo', await until("(()=>{const l=[...document.querySelectorAll('.kapp')];return l.length===S.sites.apps.length&&l.every(k=>k.querySelector('.logo img')?.naturalWidth>0)})()"));
     await js("$('page').scrollTop=400"); await shot('9-known-end');
@@ -258,12 +260,27 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
     await js("raha.call('settings',{keepAlive:false})");
     check('port can be switched off', await until("S.pool.status==='off'"));
     check('port is closed afterwards', await fx.curl(mixed, `http://${fx.HIDDEN}:${fx.webPort}/`) === null);
+    // The real thing, with the real question for permission: only on a computer that is thrown away afterwards.
+    if (LINUX && process.env.CI) {
+      const plainCurl = () => new Promise((r) => { execFile('curl', ['-s', '-f', '-m', '4', '--noproxy', '*', hidden], (e, o) => r(e ? null : o)); });
+      check('without the tunnel the address is out of reach', await plainCurl() === null);
+      await js("raha.call('settings',{mode:'tun',appMode:'all'})"); await js("raha.call('select',S.servers.find(s=>s.name==='vmess-tcp').id)"); await js("go('home')"); await shot('10-tunnel-before');
+      check('nothing is allowed before it is asked for', await js('!S.admin'));
+      await js("document.querySelector('.power').click()");
+      check('the tunnel connects', await until("S.state.status==='on'&&S.admin", 30000), await js('JSON.stringify(S.state)'));
+      check('every program goes through it', await plainCurl() === 'through-the-tunnel'); await shot('10-tunnel');
+      await js("raha.call('disconnect')"); await until("S.state.status==='off'"); check('and is free again', await plainCurl() === null && !fs.existsSync('/sys/class/net/Raha'));
+      await js("raha.call('connect').then(()=>0)"); check('the second time nobody is asked', await until("S.state.status==='on'"));
+      await js('close()').catch(() => {}); child.kill(); for (let i = 0; i < 60 && fs.existsSync('/sys/class/net/Raha'); i++) await fx.sleep(100);
+      check('closing Raha takes the tunnel down', !fs.existsSync('/sys/class/net/Raha'));
+    }
   } catch (e) { problems.push(e.message); console.log('FAIL', e.message); } finally {
     // The portable exe only starts the real one, which would stay behind.
-    await ps(`Get-CimInstance Win32_Process | ? { $_.CommandLine -like '*${path.basename(key)}*' -and $_.ProcessId -ne $PID -and $_.Name -match '^(raha|electron)' } | % { Stop-Process -Id $_.ProcessId -Force -EA 0 }`).catch(() => {});
+    if (LINUX) await new Promise((r) => { execFile('pkill', ['-f', path.basename(key)], r); });
+    else await ps(`Get-CimInstance Win32_Process | ? { $_.CommandLine -like '*${path.basename(key)}*' -and $_.ProcessId -ne $PID -and $_.Name -match '^(raha|electron)' } | % { Stop-Process -Id $_.ProcessId -Force -EA 0 }`).catch(() => {});
     child.kill(); ws?.close(); sub.closeAllConnections(); sub.close(); await xr.stop();
     await fx.sleep(500);
-    await ps(`Remove-Item -Path '${key}' -Recurse -Force`).catch(() => {});
+    if (!LINUX) await ps(`Remove-Item -Path '${key}' -Recurse -Force`).catch(() => {});
     await fx.cleanup().catch((e) => console.log('cleanup:', e.message));
   }
   console.log(problems.length ? `\nproblems:\n${problems.join('\n')}` : '\nall good');

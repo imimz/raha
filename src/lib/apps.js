@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { ps } = require('./sysproxy');
+const { LINUX } = require('./os');
 const { tr } = require('./lang');
 
 /** Programs that are running now, one row per executable. */
@@ -73,6 +74,7 @@ const wholeProgram = (a) => { const root = playGamesRoot(a.path); return root ? 
 const rank = (a) => (a.window ? 2 : a.running ? 1 : 0);
 
 async function listApps(readLink) {
+  if (LINUX) return require('./linuxapps').listApps();
   const seen = new Map();
   for (const a of [...installedApps(readLink), ...await runningApps().catch(() => [])].map(wholeProgram)) {
     const k = a.path.toLowerCase();

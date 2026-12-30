@@ -1,14 +1,14 @@
 'use strict';
 const c = require('./fixture');
 const { SITES } = require('../src/lib/place');
-const { test, assert, HIDDEN, curl, makeEngine, freePort, sleep, fakeProxy, dir, path, fs, http, execFile } = c;
+const { test, assert, HIDDEN, curl, makeEngine, freePort, sleep, fakeProxy, dir, path, fs, http, execFile, LINUX, EXE, CURL } = c;
 
 let servers; let webPort; let ports; let wgClient; let wgServer;
 test.before(async () => { await c.setup(); ({ servers, webPort, ports, wgClient, wgServer } = c); });
 test.after(c.cleanup);
 
 test('the hidden address is unreachable without the tunnel', async () => {
-  assert.equal(await new Promise((r) => execFile('curl.exe', ['-s', '-m', '2', '--noproxy', '*', `http://${HIDDEN}:${webPort}/`], (e, o) => r(e ? null : o))), null);
+  assert.equal(await new Promise((r) => execFile(CURL, ['-s', '-m', '2', '--noproxy', '*', `http://${HIDDEN}:${webPort}/`], (e, o) => r(e ? null : o))), null);
 });
 
 test('every protocol carries traffic', { concurrency: 4 }, async (t) => {
@@ -24,13 +24,13 @@ test('every protocol carries traffic', { concurrency: 4 }, async (t) => {
   })));
 });
 
-test('the Windows proxy follows the app list', async () => {
-  const chosen = path.join(dir, 'chosen', 'steam.exe'); // curl under another name stands in for Steam
+test('the system proxy follows the app list', async () => {
+  const chosen = path.join(dir, 'chosen', `steam${EXE}`); // curl under another name stands in for Steam
   fs.mkdirSync(path.dirname(chosen));
-  const curlExe = path.join(process.env.SystemRoot, 'System32', 'curl.exe');
+  const curlExe = LINUX ? '/usr/bin/curl' : path.join(process.env.SystemRoot, 'System32', 'curl.exe');
   fs.copyFileSync(curlExe, chosen);
   for (const [appMode, viaChosen, viaOther] of [['only', 'through-the-tunnel', null], ['except', null, 'through-the-tunnel']]) {
-    const e = makeEngine(`app-${appMode}`, { mode: 'proxy', selected: 'vmess-tcp', mixedPort: await freePort(), appMode, apps: [{ path: chosen.toUpperCase(), folder: true }] });
+    const e = makeEngine(`app-${appMode}`, { mode: 'proxy', selected: 'vmess-tcp', mixedPort: await freePort(), appMode, apps: [{ path: LINUX ? path.dirname(chosen) : chosen.toUpperCase(), folder: true }] });
     await e.connect();
     assert.equal(e.state.status, 'on', e.state.error);
     const url = `http://${HIDDEN}:${webPort}/`;

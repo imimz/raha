@@ -8,6 +8,10 @@ const { Store } = require('./lib/store');
 const { Engine } = require('./lib/engine');
 const { Pool, MODES } = require('./lib/pool');
 const { SystemProxy } = require('./lib/sysproxy');
+const { DeskProxy } = require('./lib/desk');
+const { Tunnel } = require('./lib/tunnel');
+const linuxapps = require('./lib/linuxapps');
+const { LINUX } = require('./lib/os');
 const { APPS, SiteProxy, cleanRule, related } = require('./lib/sites');
 const { DEFAULTS, DNS_REMOTE, DNS_DIRECT, DNS_ALL, RULE_TYPES, parseDns, buildConfig } = require('./lib/config');
 const library = require('./lib/library');
@@ -17,7 +21,7 @@ const selfupdate = require('./lib/selfupdate');
 const warp = require('./lib/warp');
 const { WHOAMI, POWERSHELL, EXPLORER } = require('./lib/system');
 const { Core } = require('./lib/core');
-const { Disguise, PretendComputer } = require('./lib/disguise');
+const { Disguise, LinuxComputer, PretendComputer } = require('./lib/disguise');
 const { sampleConfig, isXray } = require('./lib/xray');
 const { listApps, steamLibraries, needsFolder, playGames, playGamesRoot, wholeProgram } = require('./lib/apps');
 const { tr, guess, setLang, getLang, LANGS } = require('./lib/lang');
@@ -25,7 +29,7 @@ const { tr, guess, setLang, getLang, LANGS } = require('./lib/lang');
 const argv = process.argv;
 const dataArg = argv.find((a) => a.startsWith('--data='));
 if (dataArg) app.setPath('userData', path.resolve(dataArg.slice(7)));
-// The tests let "system proxy" write to a key of their own instead of the real Windows setting.
+// The tests let "system proxy" write to a key of their own (on Linux a file) instead of the real setting.
 const proxyKey = argv.find((a) => a.startsWith('--proxy-key='))?.slice(12);
 // And the clock they may change is one in a file.
 const pretend = argv.find((a) => a.startsWith('--computer='))?.slice(11);
@@ -80,13 +84,25 @@ let traffic = { up: 0, down: 0 };
 let stats = [];
 const logs = [];
 
-const admin = (() => {
+// Linux: Raha stays an ordinary program; a small helper has the permission, see lib/tunnel.js.
+const tunnel = LINUX ? new Tunnel({ helper: app.isPackaged ? path.join(resDir, 'raha-tunnel') : path.join(__dirname, '..', 'build', 'linux', 'raha-tunnel'), onEnd: () => { if (!quitting) push('snapshot', snapshot()); } }) : null;
+const elevated = !LINUX && (() => {
   try { return /S-1-16-(12288|16384)/.test(execFileSync(WHOAMI, ['/groups'], { windowsHide: true, encoding: 'utf8' })); } catch { return false; }
 })();
 
-const sysproxy = new SystemProxy(proxyKey ? { key: proxyKey } : {});
+const isAdmin = () => (tunnel ? tunnel.ready : elevated);
+/** Linux: asks for the password before something that needs it. */
+async function permit() {
+  if (!tunnel) return;
+  tunnel.refused = false;
+  if (data.settings.mode === 'proxy' || tunnel.ready) return;
+  await tunnel.start();
+  push('snapshot', snapshot());
+}
+
+const sysproxy = new (LINUX ? DeskProxy : SystemProxy)(proxyKey ? { key: proxyKey } : {});
 const engine = new Engine({
-  workDir: path.join(userDir, 'run'), corePath, xrayPath: () => exeOf('xray'), sysproxy, isAdmin: () => admin,
+  workDir: path.join(userDir, 'run'), corePath, xrayPath: () => exeOf('xray'), sysproxy, isAdmin, launch: tunnel?.launch,
   getState: () => ({ settings: data.settings, servers: library.vpnServers(data), warp: data.warp }), ruleFiles: () => updates.ruleFiles(rulesDir),
 });
 const pool = new Pool({
@@ -94,7 +110,7 @@ const pool = new Pool({
   getState: () => ({ settings: data.settings, servers: library.proxyServers(data), warp: data.warp }), ruleFiles: () => updates.ruleFiles(rulesDir),
 });
 
-const disguise = new Disguise({ file: path.join(userDir, 'disguise.ini'), ask: (url) => engine.ask(url), ...(pretend && { computer: new PretendComputer(pretend) }) });
+const disguise = new Disguise({ file: path.join(userDir, 'disguise.ini'), ask: (url) => engine.ask(url), ...(pretend ? { computer: new PretendComputer(pretend) } : tunnel && { computer: new LinuxComputer(tunnel) }) });
 disguise.on('state', (s) => push('disguise', s));
 /** On with the VPN, off with it; while a lost connection is being mended it stays as it is. */
 function syncDisguise(fresh = false) {
@@ -136,7 +152,8 @@ async function smartFetch(url, options = {}) {
 }
 
 // --- new versions of Raha ---------------------------------------------------------------
-const portableFile = process.env.PORTABLE_EXECUTABLE_FILE;
+// The one file that is Raha, if it is one: the portable program, or the AppImage. The variable may also come from another AppImage that started us.
+const portableFile = LINUX ? (process.env.APPDIR && process.execPath.startsWith(`${process.env.APPDIR}/`) ? process.env.APPIMAGE : undefined) : process.env.PORTABLE_EXECUTABLE_FILE;
 const kind = selfupdate.kindOf({ packaged: app.isPackaged, exe: process.execPath, portable: portableFile });
 const downloadDir = path.join(userDir, 'update');
 // state: '' | checking | none | ready | downloading | installing
@@ -160,14 +177,14 @@ async function checkUpdate() {
 /** Downloads the new version, then closes, installs and opens again. */
 async function installUpdate() {
   if (update.state !== 'ready' || !kind) return;
-  const target = kind === 'portable' ? `${portableFile}.new` : path.join(downloadDir, release.name);
+  const target = portableFile ? `${portableFile}.new` : path.join(downloadDir, release.name);
   stopDownload = new AbortController();
   setUpdate({ state: 'downloading', got: 0 });
   // At a steady pace, so that the last number is also shown when the line goes quiet.
   let now = null;
   const ticker = setInterval(() => { if (now) { setUpdate(now); now = null; } }, 300);
   try {
-    selfupdate.checkSpace(path.dirname(kind === 'portable' ? portableFile : process.execPath));
+    selfupdate.checkSpace(path.dirname(portableFile || process.execPath));
     await selfupdate.download(smartFetch, release, target, {
       signal: stopDownload.signal,
       onProgress: (got, size) => { now = { got, size }; },
@@ -208,7 +225,7 @@ const push = (type, value) => { if (win && !win.isDestroyed()) win.webContents.s
 function snapshot() {
   const mine = new Set(library.proxyServers(data));
   return {
-    settings: data.settings, subs: data.subs, state: engine.state, disguise: disguise.state, pool: pool.state, stats, dirty, admin, traffic, sites: { state: sites.state, more: data.settings.rules.map(related), apps: Object.entries(APPS).map(([id, { name, note, own }]) => ({ id, name, note: note && tr(note), own })) },
+    settings: data.settings, subs: data.subs, state: engine.state, disguise: disguise.state, pool: pool.state, stats, dirty, admin: isAdmin(), linux: LINUX, traffic, sites: { state: sites.state, more: data.settings.rules.map(related), apps: Object.entries(APPS).map(([id, { name, note, own }]) => ({ id, name, note: note && tr(note), own })) },
     servers: data.servers.map((x) => { const { outbound, raw, ...s } = x; return { ...s, proxy: mine.has(x), ok: !!outbound, net: isXray({ outbound }) ? outbound.network : undefined, secure: !outbound || isSecure(outbound), unchecked: !!outbound?.tls?.insecure }; }),
     update,
     warp: data.warp && { plus: data.warp.plus, addresses: data.warp.addresses, createdAt: data.warp.createdAt },
@@ -279,7 +296,9 @@ function validate(patch) {
   return out;
 }
 
-const reconnect = () => { dirty = false; return engine.connect(); };
+const reconnect = async () => { await permit(); dirty = false; return engine.connect(); };
+/** For places where nobody waits for the outcome. */
+const connectQuietly = (fn) => fn().catch((e) => notify(e.message));
 
 function notify(body) {
   if (Notification.isSupported() && (!win || !win.isVisible())) new Notification({ title: tr('رها'), body, icon: path.join(__dirname, 'ui', 'icon.png') }).show();
@@ -316,6 +335,7 @@ function upkeep() {
   if (live() && updates.rulesAge(rulesDir) > 7) updateRules().catch(() => {});
 }
 setInterval(upkeep, 15 * 60e3);
+if (LINUX) setInterval(() => { if (data.settings.allowLan) syncProxy(); }, 30e3); // the proxy section listens on the network's addresses, which change
 setTimeout(upkeep, 45e3); // a computer that is never on for long would otherwise never get there
 
 let updating = null;
@@ -372,7 +392,7 @@ const icons = new Map();
 
 const api = {
   snapshot, logs: () => logs.join(''),
-  connect: () => { dirty = false; return engine.connect(); },
+  connect: () => reconnect(),
   disconnect: () => engine.disconnect(),
   settings: (patch) => {
     const p = validate(patch);
@@ -386,7 +406,7 @@ const api = {
     if (touched.includes('launchAtLogin') || touched.includes('startHidden')) applyLogin();
     if (touched.includes('theme')) nativeTheme.themeSource = data.settings.theme;
     if (touched.includes('language')) speak();
-    if (touched.includes('disguise')) syncDisguise();
+    if (touched.includes('disguise')) { if (tunnel) tunnel.refused = false; syncDisguise(); }
     changed();
     updateTray();
   },
@@ -427,12 +447,12 @@ const api = {
   /** The screens as they are without this window in the way, to look for a QR code; the pictures are not kept. */
   grabScreen: async () => {
     const { width, height } = screen.getAllDisplays().reduce((m, d) => ({ width: Math.max(m.width, d.size.width * d.scaleFactor), height: Math.max(m.height, d.size.height * d.scaleFactor) }), { width: 0, height: 0 });
-    win.setOpacity(0);
+    if (LINUX) win.hide(); else win.setOpacity(0); // Linux windows cannot be made see-through
     try {
       await new Promise((r) => setTimeout(r, 250));
       const l = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(width), height: Math.round(height) } });
       return { added: 0, screen: true, pictures: l.filter((s) => !s.thumbnail.isEmpty()).map((s) => s.thumbnail.toDataURL()) };
-    } finally { win.setOpacity(1); }
+    } finally { if (LINUX) win.show(); else win.setOpacity(1); }
   },
   linkOf: (id) => data.servers.find((x) => x.id === id)?.raw || '',
   copyToProxy: () => { const n = library.copyToProxy(data); changed(); return n; },
@@ -490,8 +510,9 @@ const api = {
     } finally { testing = false; changed(); }
   },
   // Raha's own traffic never enters the tunnel, so it is no choice.
-  apps: async () => (await listApps((p) => shell.readShortcutLink(p))).filter((a) => a.path.toLowerCase() !== process.execPath.toLowerCase()),
+  apps: async () => (await listApps((p) => shell.readShortcutLink(p))).filter((a) => a.path.toLowerCase() !== process.execPath.toLowerCase() && !(LINUX && `${portableFile || process.execPath}/`.startsWith(`${a.path}/`))),
   icon: async (p) => {
+    if (LINUX) return linuxapps.iconOf(String(p));
     if (typeof p !== 'string' || !/^[a-z]:\\.*\.exe$/i.test(p)) return '';
     if (!icons.has(p)) icons.set(p, app.getFileIcon(p, { size: 'normal' }).then((i) => (i.isEmpty() ? '' : i.toDataURL()), () => ''));
     return icons.get(p);
@@ -505,19 +526,21 @@ const api = {
       const root = playGamesRoot(String(a.path));
       if (root) for (let i = apps.length - 1; i >= 0; i--) if (apps[i].path.length > root.length && playGamesRoot(apps[i].path)) apps.splice(i, 1);
       put({ name: String(a.name), path: String(a.path), folder: !!a.folder || needsFolder(a.path) });
+      if (LINUX) for (const d of linuxapps.steamGames(a.path)) put({ name: tr`بازی‌های استیم در ${path.dirname(d)}`, path: d, folder: true });
       if (/\\steam\.exe$/i.test(a.path)) for (const d of steamLibraries(a.path)) put({ name: tr`بازی‌های استیم در ${d.slice(0, 2)}`, path: d, folder: true });
     }
     // Choosing an app without a split mode would do nothing, so switch on the obvious one.
     api.settings({ apps, ...(data.settings.appMode === 'all' ? { appMode: 'only' } : {}) });
   },
   pickApp: async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: tr('برنامه'), extensions: ['exe'] }] });
-    if (r.filePaths[0]) api.addApps([{ name: path.basename(r.filePaths[0], '.exe'), path: r.filePaths[0] }]);
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: LINUX ? [] : [{ name: tr('برنامه'), extensions: ['exe'] }] });
+    if (r.filePaths[0]) api.addApps([{ name: path.basename(r.filePaths[0], '.exe'), path: LINUX ? fs.realpathSync(r.filePaths[0]) : r.filePaths[0] }]);
   },
   pickFolder: async () => {
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
-    const f = r.filePaths[0];
+    const f = LINUX && r.filePaths[0] ? fs.realpathSync(r.filePaths[0]) : r.filePaths[0];
     if (!f) return;
+    if (LINUX && linuxapps.SHARED.has(f)) throw new Error(tr('این پوشه مال همه‌ی برنامه‌هاست؛ پوشه‌ی خود برنامه یا فایلش را انتخاب کن'));
     if (/^[a-z]:\\?$/i.test(f)) throw new Error(tr('یک پوشه انتخاب کنید، نه کل درایو'));
     api.addApps([{ name: path.basename(f), path: f, folder: true }]);
   },
@@ -590,7 +613,7 @@ const api = {
   updateCancel: () => stopDownload?.abort(),
   updateSeen: () => { delete update.after; },
   updatePage: () => shell.openExternal(selfupdate.HOME),
-  relaunchAdmin: () => new Promise((resolve, reject) => {
+  relaunchAdmin: () => (tunnel ? reconnect() : new Promise((resolve, reject) => {
     store.save();
     const exe = portableFile || process.execPath;
     const args = [...(app.isPackaged ? [] : [app.getAppPath()]), ...keptArgs(), '--connect'];
@@ -602,7 +625,7 @@ const api = {
       resolve();
       quit();
     });
-  }),
+  })),
   exportData: async () => {
     const r = await dialog.showSaveDialog(win, { defaultPath: 'raha-backup.json' });
     if (r.canceled) return false;
@@ -633,9 +656,10 @@ const api = {
   // The quotes are needed: without them Explorer stumbles over the "=" and opens the Documents folder.
   telegramProxy: () => new Promise((resolve, reject) => {
     if (!app.getApplicationNameForProtocol('tg://')) { reject(new Error(tr('تلگرام روی این سیستم پیدا نشد'))); return; }
+    if (LINUX) { shell.openExternal(`tg://socks?server=127.0.0.1&port=${data.settings.mixedPort}`).then(resolve, reject); return; }
     execFile(EXPLORER, [`"tg://socks?server=127.0.0.1&port=${data.settings.mixedPort}"`], { windowsVerbatimArguments: true }, () => resolve());
   }),
-  clockSettings: () => shell.openExternal('ms-settings:dateandtime'),
+  clockSettings: () => (tunnel && !pretend ? disguise.computer.stopAutomatic().then(() => syncDisguise(true)) : shell.openExternal('ms-settings:dateandtime')),
   openLogs: () => shell.openPath(engine.workDir),
   hide: () => win.hide(),
 };
@@ -713,7 +737,17 @@ setInterval(() => {
 // --- window, tray, life cycle -------------------------------------------------------------------
 function applyLogin() {
   if (!app.isPackaged) return;
+  if (LINUX) { autostart(); return; }
   app.setLoginItemSettings({ openAtLogin: data.settings.launchAtLogin, path: portableFile || process.execPath, args: data.settings.startHidden ? ['--hidden'] : [] });
+}
+
+/** Linux: a file in the folder that every desktop goes through at the start. */
+function autostart() {
+  const file = path.join(app.getPath('appData'), 'autostart', 'raha.desktop');
+  if (!data.settings.launchAtLogin) { fs.rmSync(file, { force: true }); return; }
+  const exe = (portableFile || process.execPath).replace(/[\\"`$]/g, '\\$&').replace(/%/g, '%%');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Raha\nIcon=raha\nExec="${exe.replace(/\\/g, '\\\\')}"${data.settings.startHidden ? ' --hidden' : ''}\nX-GNOME-Autostart-enabled=true\n`);
 }
 
 function show() {
@@ -729,10 +763,10 @@ function updateTray() {
   const label = { on: tr('وصل'), connecting: tr('در حال اتصال'), disconnecting: tr('در حال قطع'), error: tr('خطا'), off: tr('قطع') }[s];
   tray.setToolTip(tr`رها، VPN: ${label}${pool.state.status === 'on' ? tr`، پروکسی ${data.settings.mixedPort} روشن` : ''}`);
   tray.setImage(nativeImage.createFromPath(path.join(__dirname, 'ui', s === 'on' ? 'tray-on.png' : 'tray-off.png')));
-  const mode = (m, l) => ({ label: l, type: 'radio', checked: data.settings.mode === m, click: () => { api.settings({ mode: m }); if (active()) reconnect(); } });
+  const mode = (m, l) => ({ label: l, type: 'radio', checked: data.settings.mode === m, click: () => { api.settings({ mode: m }); if (active()) connectQuietly(reconnect); } });
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: tr('باز کردن رها'), click: show },
-    active() ? { label: tr('قطع VPN'), click: () => api.disconnect() } : { label: tr('وصل VPN'), click: () => api.connect() },
+    active() ? { label: tr('قطع VPN'), click: () => api.disconnect() } : { label: tr('وصل VPN'), click: () => connectQuietly(reconnect) },
     { type: 'separator' },
     mode('tun', tr('تونل کل سیستم')), mode('proxy', tr('پروکسی سیستم')), mode('dns', tr('فقط DNS')),
     { type: 'separator' },
@@ -745,18 +779,26 @@ async function quit() {
   quitting = true;
   if (update.state === 'downloading') stopDownload.abort();
   try { await Promise.all([sites.stop(), engine.disconnect(), pool.stop(), syncDisguise()]); } catch { /* leaving anyway */ }
+  tunnel?.stop();
   clearTimeout(saveTimer);
   store.save();
   app.quit();
 }
 
-const loadPage = (page) => win.loadFile(path.join(__dirname, 'ui', 'index.html'), { query: { lang: getLang(), ...(page && { page }) } }).catch(() => {});
+const loadPage = (page) => win.loadFile(path.join(__dirname, 'ui', 'index.html'), { query: { lang: getLang(), ...(LINUX && { os: 'linux' }), ...(page && { page }) } }).catch(() => {});
 /** The window starts afresh in the new language, on the page where it was chosen; what a server could not do is said again. */
 function speak() {
   setLang(data.settings.language);
   library.revive(data, { all: true });
   win.setTitle(tr('رها'));
   loadPage('settings');
+}
+
+function shutdown() {
+  engine.releaseProxySync();
+  try { disguise.restoreSync(); } catch { /* the next start tries again */ }
+  try { sysproxy.clearPacSync(); } catch { /* not set */ }
+  store.save();
 }
 
 function createWindow() {
@@ -775,10 +817,13 @@ function createWindow() {
   win.on('close', (e) => {
     if (quitting) return;
     e.preventDefault();
-    if (data.settings.closeToTray) win.hide(); else quit();
+    if (!data.settings.closeToTray) { quit(); return; }
+    win.hide();
+    // Some Linux desktops have no place for the icon, and then nothing on the screen says that Raha is still there.
+    if (LINUX && !data.toldHidden) { data.toldHidden = true; notify(tr('رها هنوز روشن است؛ دوباره بازش کنی، پنجره‌اش برمی‌گردد')); }
   });
   // Windows is shutting down: a proxy pointing at a dead port would survive the reboot.
-  win.on('session-end', () => { engine.releaseProxySync(); try { disguise.restoreSync(); } catch { /* the next start tries again */ } try { sysproxy.clearPacSync(); } catch { /* not set */ } store.save(); });
+  win.on('session-end', shutdown);
 }
 
 app.on('second-instance', show);
@@ -796,6 +841,7 @@ app.whenReady().then(async () => {
   updateTray();
   // Open connections do not survive sleep, and programs would only find out minutes later.
   powerMonitor.on('resume', () => setTimeout(() => { engine.wake().catch(() => {}); pool.wake().catch(() => {}); }, 2500));
+  if (LINUX) powerMonitor.on('shutdown', shutdown);
   const recovered = Promise.all([engine.recover(), pool.recover(), disguise.recover()]).catch(() => {});
   const versions = Promise.all(Object.entries(CORES).map(async ([kind, { key }]) => {
     const bundled = await updates.coreVersion(path.join(bundledCore, updates.CORES[kind].exe)).catch(() => '');
@@ -809,5 +855,5 @@ app.whenReady().then(async () => {
   syncProxy();
   locateSoon();
   if (engine.wanted) return; // the user was quicker
-  if (argv.includes('--connect') || data.settings.autoConnect) api.connect();
+  if (argv.includes('--connect') || data.settings.autoConnect) connectQuietly(reconnect);
 });

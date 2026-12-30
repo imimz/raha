@@ -8,7 +8,15 @@ const { sampleConfig } = require('../src/lib/xray');
 const up = require('../src/lib/updates');
 const { Store } = require('../src/lib/store');
 
-const core = path.join(__dirname, '..', 'resources', 'core', 'sing-box.exe');
+const LINUX = process.platform === 'linux';
+const EXE = LINUX ? '' : '.exe';
+const core = path.join(__dirname, '..', 'resources', 'core', `sing-box${EXE}`);
+/** An archive as the projects publish them: for Windows both are zip files. */
+function pack(file, cwd, name) {
+  if (!LINUX) execFileSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-cf', file, '-C', cwd, name]);
+  else if (name === 'xray') execFileSync('zip', ['-q', file, name], { cwd });
+  else execFileSync('tar', ['-czf', file, '-C', cwd, name]);
+}
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'raha-lib-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 const fresh = () => ({ settings: { selected: '' }, servers: [], subs: [] });
@@ -52,18 +60,18 @@ test('servers an older version marked as unsupported become usable', () => {
 });
 
 test('Xray update: flat archive, checked with everything this app can generate', async () => {
-  const xray = path.join(path.dirname(core), 'xray.exe'); const zip = path.join(dir, 'xr.zip');
-  execFileSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-cf', zip, '-C', path.dirname(core), 'xray.exe']);
+  const xray = path.join(path.dirname(core), `xray${EXE}`); const zip = path.join(dir, 'xr.zip');
+  pack(zip, path.dirname(core), `xray${EXE}`);
   const body = fs.readFileSync(zip);
   const version = await up.coreVersion(xray);
   assert.match(version, /^\d+\.\d+\.\d+$/);
-  const api = { tag_name: `v${version}`, assets: [{ name: 'Xray-windows-64.zip', size: body.length, browser_download_url: 'x', digest: `sha256:${crypto.createHash('sha256').update(body).digest('hex')}` }] };
+  const api = { tag_name: `v${version}`, assets: [{ name: `Xray-${LINUX ? 'linux' : 'windows'}-64.zip`, size: body.length, browser_download_url: 'x', digest: `sha256:${crypto.createHash('sha256').update(body).digest('hex')}` }] };
   const get = async (u) => ({ ok: true, body: [u === 'x' ? body : Buffer.from(JSON.stringify(api))] });
   const rel = await up.latestCore(get, 'xray');
   const at = { targetDir: path.join(dir, 'newx'), workDir: dir };
   await assert.rejects(up.installCore(get, rel, { ...at, sampleConfig: { outbounds: [{ protocol: 'nonsense' }] } }), /سازگار/);
   await up.installCore(get, rel, { ...at, sampleConfig: sampleConfig() });
-  assert.deepEqual(fs.readdirSync(at.targetDir), ['xray.exe']);
+  assert.deepEqual(fs.readdirSync(at.targetDir), [`xray${EXE}`]);
 });
 
 test('store survives a damaged file', () => {
@@ -76,8 +84,8 @@ test('store survives a damaged file', () => {
 test('rule files and core update are verified before use', async () => {
   fs.writeFileSync(path.join(dir, 'r.json'), JSON.stringify({ version: 3, rules: [{ domain_suffix: ['x.ir'] }] }));
   execFileSync(core, ['rule-set', 'compile', path.join(dir, 'r.json'), '-o', path.join(dir, 'r.srs')]);
-  const pack = path.join(dir, 'sing-box-test'); fs.mkdirSync(pack); fs.copyFileSync(core, path.join(pack, 'sing-box.exe'));
-  execFileSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-cf', path.join(dir, 'c.zip'), '-C', dir, 'sing-box-test']);
+  const box = path.join(dir, 'sing-box-test'); fs.mkdirSync(box); fs.copyFileSync(core, path.join(box, `sing-box${EXE}`));
+  pack(path.join(dir, 'c.zip'), dir, 'sing-box-test');
   const files = { '/r.srs': fs.readFileSync(path.join(dir, 'r.srs')), '/bad': Buffer.from('<html>'), '/c.zip': fs.readFileSync(path.join(dir, 'c.zip')) };
   const web = http.createServer((q, r) => { r.end(files[q.url]); });
   await new Promise((r) => web.listen(0, '127.0.0.1', r));
@@ -98,7 +106,7 @@ test('rule files and core update are verified before use', async () => {
   await assert.rejects(up.installCore(fetch, rel, { ...at, sampleConfig: { nonsense: 1 } }), /سازگار/);
   assert.equal(fs.existsSync(at.targetDir), false);
   await up.installCore(fetch, rel, { ...at, sampleConfig: { outbounds: [{ type: 'direct' }] } });
-  assert.equal(await up.coreVersion(path.join(at.targetDir, 'sing-box.exe')), version);
+  assert.equal(await up.coreVersion(path.join(at.targetDir, `sing-box${EXE}`)), version);
   web.close(); web.closeAllConnections();
   assert.ok(up.newer('1.15.0', '1.14.11') && !up.newer('1.14.9', '1.14.11') && !up.newer('1.14.11', '1.14.11'));
 });
@@ -172,12 +180,12 @@ test('after the update the port keeps working: it starts with the servers it use
   d = go(() => 'warp'); assert.equal(lib.proxyServers(d).length, 0);
 });
 
-test('Google Play Games counts as one program, emulator included', () => {
+test('Google Play Games counts as one program, emulator included', { skip: LINUX }, () => {
   const apps = require('../src/lib/apps'); const { appRegex } = require('../src/lib/config');
   const root = 'D:\\Google\\Play Games';
   const picked = apps.wholeProgram({ name: 'Google Play Games', path: root + '\\current\\client\\client.exe', window: true });
   assert.deepEqual([picked.path, picked.folder, picked.window], [root, true, true]);
-  const rule = new RegExp(appRegex(picked).replace('(?i)', ''), 'i');
+  const rule = new RegExp(appRegex(picked, false).replace('(?i)', ''), 'i');
   assert.ok(rule.test(root + '\\current\\emulator\\crosvm.exe'));
   assert.ok(!rule.test('D:\\Google\\Chrome\\chrome.exe') && !rule.test(root + ' Other\\x.exe'));
   assert.equal(apps.wholeProgram(picked).path, root);

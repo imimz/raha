@@ -74,7 +74,7 @@ test('comes back after a crash; waits for a busy port; quiet without servers', a
   p.test.settings.keepAlive = false; await p.sync(); assert.equal(p.state.status, 'off');
 });
 
-const via = (proxy, u = url) => new Promise((r) => { c.execFile('curl.exe', ['-s', '-f', '-m', '4', '--noproxy', 'none.invalid', '-x', proxy, u], { windowsHide: true }, (e, out) => r(e ? null : out)); });
+const via = (proxy, u = url) => new Promise((r) => { c.execFile(c.CURL, ['-s', '-f', '-m', '4', '--noproxy', 'none.invalid', '-x', proxy, u], { windowsHide: true }, (e, out) => r(e ? null : out)); });
 
 test('the network needs the password, this computer does not', async (t) => {
   const p = makePool('lan', [(await relay('lan')).srv], { mixedPort: await freePort(), allowLan: true, lanPassword: 'secret-123' });

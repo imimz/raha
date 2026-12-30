@@ -7,6 +7,7 @@ const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const { POWERSHELL } = require('./system');
+const { LINUX } = require('./os');
 const { tr } = require('./lang');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -57,6 +58,8 @@ function portFree(port, host = '127.0.0.1') {
   });
 }
 
+const commandLine = (pid) => { try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' '); } catch { return ''; } };
+
 /** Turns the core's fatal messages into something a person can act on. */
 function explain(text) {
   const t = plain(text);
@@ -70,9 +73,10 @@ function explain(text) {
 
 /** One running sing-box process, controlled through its Clash API. */
 class Core extends EventEmitter {
-  constructor({ corePath, workDir, name = 'core' }) {
+  /** @param {Function} [o.launch] starts the process in place of spawn(): on Linux the tunnel needs a permission, see lib/tunnel.js */
+  constructor({ corePath, workDir, name = 'core', launch = spawn }) {
     super();
-    Object.assign(this, { corePath, workDir, name, child: null, tail: '' });
+    Object.assign(this, { corePath, workDir, name, launch, child: null, tail: '' });
     this.secret = crypto.randomBytes(16).toString('hex');
     this.pidFile = path.join(workDir, `${name}.pid`);
     this.configFile = path.join(workDir, `${name}.json`);
@@ -89,7 +93,7 @@ class Core extends EventEmitter {
     // The PID may belong to someone else by now, even to another VPN app's own xray.exe or
     // sing-box.exe, so only a process running with our configuration file is ours.
     const query = `[Console]::OutputEncoding=[Text.Encoding]::UTF8;(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`;
-    const line = await new Promise((r) => execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', query], { windowsHide: true, timeout: 15000 }, (e, out) => r(e ? '' : out)));
+    const line = LINUX ? commandLine(pid) : await new Promise((r) => execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', query], { windowsHide: true, timeout: 15000 }, (e, out) => r(e ? '' : out)));
     if (line.toLowerCase().includes(this.configFile.toLowerCase())) {
       try { process.kill(pid); } catch { /* already gone */ }
       await sleep(400);
@@ -123,7 +127,7 @@ class Core extends EventEmitter {
     this.port = clashPort;
     this.writeConfig(config);
     this.tail = '';
-    const child = spawn(this.corePath, this.runArgs, { windowsHide: true, cwd: this.workDir, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = this.launch(this.corePath, this.runArgs, { windowsHide: true, cwd: this.workDir, stdio: ['ignore', 'pipe', 'pipe'] });
     this.child = child;
     if (child.pid) fs.writeFileSync(this.pidFile, String(child.pid));
     let ended = false;

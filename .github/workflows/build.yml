@@ -1,5 +1,5 @@
 # Builds Raha from this source on GitHub's own machine. A version tag also publishes it,
-# with a signed statement of which commit the Windows files were built from.
+# with a signed statement of which commit the Windows and Linux files were built from.
 name: Build
 on:
   push:
@@ -32,9 +32,34 @@ jobs:
           name: raha
           path: dist/out
           retention-days: 7
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx --no-install install-electron
+      - run: node scripts/get-cores.js
+      - run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 zip gsettings-desktop-schemas dconf-gsettings-backend mousepad galculator
+      - run: dbus-run-session -- npm test
+      - run: npm run dist:linux -- --publish never
+      # Installs the package and drives the real program, tunnel included. Here nobody can type a password.
+      - run: bash scripts/smoke-linux.sh
+      - name: Checksums
+        run: |
+          cd dist && mkdir out && mv Raha-Linux-* out/ && cd out
+          sha256sum Raha-Linux-* | tr -d '*' | tee SHA256SUMS-linux.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: raha-linux
+          path: dist/out
+          retention-days: 7
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -44,10 +69,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: raha
+          pattern: raha*
+          merge-multiple: true
           path: out
+      - run: cat out/SHA256SUMS-linux.txt >> out/SHA256SUMS.txt && rm out/SHA256SUMS-linux.txt
       - name: The tag must match the version of the program
-        run: test -f "out/Raha-Setup-${GITHUB_REF_NAME#v}.exe"
+        run: test -f "out/Raha-Setup-${GITHUB_REF_NAME#v}.exe" && test -f "out/Raha-Linux-${GITHUB_REF_NAME#v}.deb"
       # The Android app is signed with a key that never leaves the developer's computer, so it is not
       # built here. It waits in the branch "apk", and must be the very file whose checksum is in this commit.
       - name: Add the Android app
@@ -59,7 +86,9 @@ jobs:
           cat android/release.sha256 >> out/SHA256SUMS.txt
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: out/*.exe
+          subject-path: |
+            out/*.exe
+            out/Raha-Linux-*
       - run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "Raha ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}

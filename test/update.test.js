@@ -57,13 +57,13 @@ test('nothing stays behind of a wrong, dead, silent, cancelled or oversized down
   const t = Date.now(); await assert.rejects(get('silent', { signal: stop.signal })); gone(); assert.ok(Date.now() - t < 1500);
 });
 
-test('only an installed or a portable copy updates itself', () => {
+test('only an installed or a portable copy updates itself', { skip: process.platform !== 'win32' }, () => {
   const d = path.join(dir, 'kinds'); fs.mkdirSync(d); const at = { packaged: true, exe: path.join(d, 'Raha.exe') };
   assert.equal(up.kindOf(at), ''); assert.equal(up.kindOf({ ...at, portable: 'C:\\x.exe' }), 'portable'); assert.equal(up.kindOf({ ...at, packaged: false }), '');
   fs.writeFileSync(path.join(d, 'Uninstall Raha.exe'), ''); assert.equal(up.kindOf(at), 'setup');
 });
 
-test('the helper replaces a portable file once it is free, and Raha comes back even if installing fails', async () => {
+test('the helper replaces a portable file once it is free, and Raha comes back even if installing fails', { skip: process.platform !== 'win32' }, async () => {
   const cmd = path.join(process.env.SystemRoot, 'System32', 'cmd.exe');
   const until = async (f) => { for (let i = 0; i < 150; i++) { if (f()) return true; await new Promise((r) => setTimeout(r, 200)); } return false; };
   const d = path.join(dir, "it's $env`X [1]"); fs.mkdirSync(d);

@@ -118,7 +118,7 @@ function btn(name, label, onclick, { kind = '', busy, busyText, disabled, ...pro
 }
 const title = (name, text, ...more) => h('div', { class: 'title' }, icon(name), h('h2', null, text), ...more);
 const steps = (...l) => h('ol', null, l.map((x) => h('li', null, x)));
-const terms = (...l) => h('dl', null, l.map(([a, b]) => h('div', null, h('dt', null, a), h('dd', null, b))));
+const terms = (...l) => h('dl', null, l.filter(Boolean).map(([a, b]) => h('div', null, h('dt', null, a), h('dd', null, b))));
 const para = (x) => h('p', null, x);
 const head = (title, text, body) => h('div', { class: 'head' }, h('div', { class: 'row' }, h('h1', null, title), body && info(title, body)), text && h('p', { class: 'dim' }, text));
 
@@ -152,7 +152,7 @@ const seen = new IntersectionObserver((list) => {
 const appIcon = (p) => {
   if (S.playGames && p.toLowerCase() === S.playGames.toLowerCase()) p += '\\current\\client\\client.exe';
   if (iconSrc.get(p)) return h('img', { src: iconSrc.get(p), alt: '' });
-  const exe = /\.exe$/i.test(p);
+  const exe = S.linux || /\.exe$/i.test(p);
   const slot = h('span', { class: 'noimg' }, icon(exe ? 'apps' : 'folder'));
   if (exe && !iconSrc.has(p)) { slot.dataset.path = p; seen.observe(slot); }
   return slot;
@@ -303,7 +303,7 @@ function knownApps() {
     para(tr('هر کدام را روشن کنی، بدون وصل کردن VPN از سرورهای همین صفحه می‌رود. لازم نیست داخل خود برنامه چیزی تنظیم کنی.')),
     steps(tr('برنامه را روشن کن.'), tr('اگر باز است، یک بار کامل ببندش (از کنار ساعت هم خارج شو) و دوباره بازش کن.')),
     terms([tr('تماس صوتی و بازی'), tr('از پروکسی رد نمی‌شوند. برای آن‌ها «تونل برنامه‌ها» را استفاده کن.')], [tr('تلگرام'), tr('تنظیم پروکسی خودش را دارد؛ دکمه‌اش آن را پر می‌کند و خود تلگرام از تو تأیید می‌گیرد.')], [tr('همه‌ی سرویس‌هایش'), tr('سایت، ورود، عکس‌ها و سرویس‌های دیگر همان شرکت هم با آن از سرور می‌روند تا هیچ‌کدام IP ایران را نبیند. مثلاً با اینستاگرام، فیسبوک و واتساپ و بقیه‌ی متا هم می‌روند.')], [tr('تا کی؟'), tr('تا وقتی رها باز و پروکسی روشن است. رها را که ببندی، با اینترنت خودت می‌روند.')],
-      ['Discord', tr('آپدیتش فقط پروکسی ساده‌ی ویندوز را می‌شناسد، پس وقتی روشن است رها آن را هم پر می‌کند. برنامه‌های دیگر مثل قبل مستقیم می‌روند، ولی رها باید باز بماند.')])])),
+      !S.linux && ['Discord', tr('آپدیتش فقط پروکسی ساده‌ی ویندوز را می‌شناسد، پس وقتی روشن است رها آن را هم پر می‌کند. برنامه‌های دیگر مثل قبل مستقیم می‌روند، ولی رها باید باز بماند.')])])),
     h('p', { class: 'sub' }, tr('هر کدام را روشن کنی، خودش و همه‌ی سرویس‌هایش بدون VPN از سرورهای پروکسی می‌روند. بعدش آن برنامه را کامل ببند و باز کن.')),
     why && h('div', { class: 'note', id: 'knownWhy' }, why),
     h('div', { class: 'known' }, S.sites.apps.map((a) => h('label', { class: 'kapp' }, logo(a.id), h('span', { class: 'name' }, ltr(a.name), a.note && h('div', { class: 'sub' }, a.note)),
@@ -612,7 +612,7 @@ function chosenApps() {
   const { apps } = S.settings;
   return apps.map((a, i) => h('div', { class: 'app', title: a.path }, appIcon(a.path), h('div', { class: 'name' }, h('b', { class: 'cut' }, h('bdi', null, a.name)),
     /\.exe$/i.test(a.path) ? h('label', { class: 'sub' }, h('input', { type: 'checkbox', checked: a.folder, onchange: (e) => set({ apps: apps.map((x, j) => (j === i ? { ...x, folder: e.target.checked } : x)) }) }), tr('برنامه‌های داخل پوشه‌اش هم'))
-      : h('span', { class: 'sub' }, tr('همه‌ی برنامه‌های این پوشه'))),
+      : h('span', { class: 'sub cut' }, a.folder ? tr('همه‌ی برنامه‌های این پوشه') : ltr(a.path.split('/').pop()))),
   iconBtn('close', tr`برداشتن ${a.name}`, () => set({ apps: apps.filter((_, j) => j !== i) }))));
 }
 function board() {
@@ -655,7 +655,7 @@ function appPicker() {
   const all = (appList || []).filter((a) => !q || `${a.name} ${a.path}`.toLowerCase().includes(q));
   const row = (a) => {
     const i = at(a);
-    return h('div', { class: 'app', title: a.path }, appIcon(a.path), h('span', { class: 'name' }, h('span', { class: 'cut' }, h('bdi', null, a.name)), h('span', { class: 'sub cut ltr' }, a.path.split('\\').pop())),
+    return h('div', { class: 'app', title: a.path }, appIcon(a.path), h('span', { class: 'name' }, h('span', { class: 'cut' }, h('bdi', null, a.name)), h('span', { class: 'sub cut ltr' }, a.path.split(/[\\/]/).pop())),
       h('button', { class: `btn ${i < 0 ? 'main' : ''}`, 'aria-label': `${i < 0 ? tr('افزودن') : tr('برداشتن')} ${a.name}`, onclick: () => act('addApp', () => (i < 0 ? call('addApps', [a]) : call('settings', { apps: apps.filter((_, j) => j !== i) }))) }, i < 0 ? tr('افزودن') : tr('برداشتن')));
   };
   const part = (title, l) => l.length > 0 && [h('div', { class: 'part' }, title), ...l.map(row)];

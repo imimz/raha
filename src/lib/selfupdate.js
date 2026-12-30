@@ -4,20 +4,22 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
-const { POWERSHELL } = require('./system');
+const { execFile, spawn } = require('child_process');
+const { POWERSHELL, cleanEnv } = require('./system');
+const { LINUX } = require('./os');
 const { newer, readBody } = require('./updates');
 const { tr } = require('./lang');
 
 const HOME = 'https://github.com/imimz/raha/releases';
-const LINE = /^([0-9a-f]{64})\s+\*?(Raha-(Setup|Portable)-(\d+\.\d+\.\d+)\.exe)$/;
+const LINE = /^([0-9a-f]{64})\s+\*?(Raha-(Setup|Portable|Linux)-(\d+\.\d+\.\d+)\.(exe|AppImage|deb))$/;
+const kindIn = (m) => (m[3] === 'Linux' ? m[5] : m[3]).toLowerCase();
 const NEEDS = 800e6; // the download, and the old and new files beside each other
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** How this copy came here: 'setup', 'portable', or '' for a copy that nobody installed (a build folder). */
+/** How this copy came here: 'setup', 'portable', 'appimage', or '' for one that does not replace itself: a build folder, or a package, which belongs to the system. */
 function kindOf({ packaged, exe, portable }) {
   if (!packaged) return '';
-  if (portable) return 'portable';
+  if (portable) return LINUX ? 'appimage' : 'portable';
   const dir = path.dirname(exe);
   return fs.readdirSync(dir).some((f) => /^Uninstall .+\.exe$/i.test(f)) ? 'setup' : '';
 }
@@ -30,7 +32,7 @@ async function latest(fetchFn, kind, { home = HOME } = {}) {
   const res = await fetchFn(`${home}/latest/download/SHA256SUMS.txt`);
   if (!res.ok) throw new Error(tr`گیت‌هاب جواب درستی نداد (کد ${res.status})`);
   const all = (await readBody(res, 1e5)).toString('utf8').split(/\r?\n/).map((l) => LINE.exec(l.trim())).filter(Boolean);
-  const m = all.find((x) => x[3].toLowerCase() === (kind || 'setup'));
+  const m = all.find((x) => kindIn(x) === (kind || (LINUX ? 'deb' : 'setup')));
   if (!m) throw new Error(tr('فایل نسخه‌ی تازه در گیت‌هاب پیدا نشد'));
   const url = `${home}/download/v${m[4]}/${m[2]}`;
   const size = await fetchFn(url, { method: 'HEAD' }).then((r) => (r.ok ? Number(r.headers.get('content-length')) || 0 : 0), () => 0);
@@ -123,6 +125,13 @@ const LAUNCH = "$ErrorActionPreference='Stop';Start-Process -FilePath $env:RAHA_
  * @param {object} o { kind, file, app: what to start afterwards, dir: where Raha is installed, args, pid }
  */
 function handOver({ kind, file, app, dir, args = [], pid = process.pid }) {
+  if (kind === 'appimage') {
+    // Linux lets a running file be replaced; only the start has to wait.
+    fs.chmodSync(file, 0o755);
+    fs.renameSync(file, app);
+    spawn('/bin/sh', ['-c', 'while kill -0 "$0" 2>/dev/null; do sleep 0.3; done; exec "$@"', String(pid), app, ...args], { detached: true, stdio: 'ignore', cwd: path.dirname(app), env: cleanEnv() }).unref();
+    return Promise.resolve();
+  }
   // /D must come last and without quotes, even when the path has spaces: a rule of the installer.
   const env = { ...process.env, RAHA_UP_SHELL: POWERSHELL, RAHA_UP_DO: SCRIPTS[kind].replace(/\n/g, ''), RAHA_UP_PID: String(pid), RAHA_UP_FILE: file, RAHA_UP_APP: app, RAHA_UP_ARGS: args.map(quote).join(' '), RAHA_UP_SETUP: `/S --updated /D=${dir}` };
   return new Promise((resolve, reject) => {

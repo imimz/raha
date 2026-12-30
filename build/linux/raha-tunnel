@@ -1,0 +1,73 @@
+#!/bin/sh
+# The only part of Raha for Linux that runs as root, started by pkexec after the user typed a password.
+# It starts the core as that user, with the right to make a network card and nothing else, tells
+# systemd-resolved to ask through the tunnel, and sets the time zone for "incognito".
+# Orders come in on standard input; when Raha ends, for whatever reason, everything here is undone.
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+say() { printf '@raha %s\n' "$*"; }
+
+uid=${PKEXEC_UID:-}
+case $uid in ''|0|*[!0-9]*) echo 'raha-tunnel is started by Raha, through pkexec' >&2; exit 64;; esac
+gid=$(id -g "$uid") || exit 64
+caps=-all,+net_admin,+net_raw
+
+job=
+end() {
+  [ -n "$job" ] || return 0
+  kill -TERM "$job" 2>/dev/null
+  wait "$job" 2>/dev/null
+  job=
+}
+
+# number, program, configuration, folder, address that answers DNS
+run() {
+  end
+  (
+    core=
+    trap '[ -z "$core" ] || kill -TERM "$core" 2>/dev/null' TERM INT HUP
+    # Without PATH the core finds no resolvectl; it would ask for the password once more.
+    setpriv --reuid "$uid" --regid "$gid" --init-groups --inh-caps "$caps" --ambient-caps "$caps" --bounding-set "$caps" \
+      env -i PATH=/nonexistent "$2" run -c "$3" -D "$4" </dev/null 2>&1 &
+    core=$!
+    if resolvectl dns >/dev/null 2>&1; then
+      n=0
+      while [ "$n" -lt 150 ] && kill -0 "$core" 2>/dev/null; do
+        if grep -q '^up$\|^unknown$' /sys/class/net/Raha/operstate 2>/dev/null; then
+          resolvectl dns Raha "$5" && resolvectl domain Raha '~.' && resolvectl default-route Raha yes
+          break
+        fi
+        n=$((n + 1)); sleep 0.1
+      done >/dev/null 2>&1
+    fi
+    while :; do
+      wait "$core"; code=$?
+      kill -0 "$core" 2>/dev/null || break
+    done
+    say "exit $1 $code"
+  ) &
+  job=$!
+}
+
+first=
+last=
+zone_now() { readlink /etc/localtime | sed 's|^.*/zoneinfo/||'; }
+zone() {
+  case $1 in ''|/*|*..*|*[!A-Za-z0-9_+/-]*) say 'zone bad'; return;; esac
+  [ -f "/usr/share/zoneinfo/$1" ] || { say 'zone bad'; return; }
+  [ -n "$first" ] || first=$(zone_now)
+  if timedatectl set-timezone "$1" >/dev/null 2>&1; then last=$1; say 'zone ok'; else say 'zone failed'; fi
+}
+
+say ready
+while IFS= read -r order; do
+  case $order in
+    run) IFS= read -r a && IFS= read -r b && IFS= read -r c && IFS= read -r d && IFS= read -r e && run "$a" "$b" "$c" "$d" "$e";;
+    end) end;;
+    zone) IFS= read -r a && zone "$a";;
+  esac
+done
+end
+# Raha itself puts the clock back; this is for when it could not.
+if [ -n "$last" ] && [ -n "$first" ] && [ "$first" != "$last" ] && [ "$(zone_now)" = "$last" ]; then timedatectl set-timezone "$first" >/dev/null 2>&1; fi

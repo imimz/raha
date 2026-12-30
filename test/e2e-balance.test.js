@@ -35,7 +35,7 @@ test('nothing the VPN does interrupts the proxy, and each uses its own servers',
   const p = makePool('indep', [r.srv], { mixedPort: await freePort() });
   await p.sync(); assert.ok(await ready(p), JSON.stringify(p.state));
   const e = makeEngine('beside', { selected: 'trojan-tls', mixedPort: p.test.settings.mixedPort });
-  const slow = curl(p.test.settings.mixedPort, `${slowUrl}er`, 'curl.exe', 40); // open for longer than all of this takes, even on a busy computer
+  const slow = curl(p.test.settings.mixedPort, `${slowUrl}er`, c.CURL, 40); // open for longer than all of this takes, even on a busy computer
   assert.ok(await until(() => p.last?.list.some((x) => x.server === 'own')));
   const open = p.last.list[0].id;
   await e.connect(); assert.equal(e.state.status, 'on', e.state.error);

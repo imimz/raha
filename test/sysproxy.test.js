@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { SystemProxy, ps } = require('../src/lib/sysproxy');
 
-test('system proxy: set, restore, and hands off when changed by someone else', async () => {
+test('system proxy: set, restore, and hands off when changed by someone else', { skip: process.platform !== 'win32' }, async () => {
   const key = `HKCU:\\Software\\RahaTest-${process.pid}`; // never the real key
   await ps(`New-Item -Path '${key}' -Force|Out-Null;Set-ItemProperty '${key}' ProxyEnable 1 -Type DWord;Set-ItemProperty '${key}' ProxyServer '127.0.0.1:999'`);
   try {

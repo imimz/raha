@@ -5,6 +5,8 @@ const path = require('path');
 const { appRules, cleanRule, related, relatedIps, split, wanted } = require('./sites');
 const { EVERY } = require('./services');
 const { isXray, xrayHosts, buildXrayConfig, USER } = require('./xray');
+const { mountOf } = require('./mount');
+const { LINUX } = require('./os');
 const { tr } = require('./lang');
 
 const DNS_REMOTE = {
@@ -108,7 +110,12 @@ const dnsUrl = (table, key, custom) => (key === 'custom' ? (custom || '').trim()
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Windows paths are case-insensitive, so apps are matched by regex, not by exact path. */
-function appRegex(app) {
+function appRegex(app, linux = LINUX) {
+  if (linux) {
+    const p = app.path.replace(/(.)\/+$/, '$1');
+    const mount = mountOf(p);
+    return mount ? `^/tmp/\\.mount_${escapeRe(mount)}[^/]+/` : `^${escapeRe(p)}${app.folder ? '/' : '$'}`;
+  }
   const p = path.win32.normalize(app.path);
   if (!app.folder) return `(?i)^${escapeRe(p)}$`;
   const dir = /\.exe$/i.test(p) ? path.win32.dirname(p) : p.replace(/\\+$/, '');
@@ -125,7 +132,7 @@ function userRule(raw) {
     if (!ports.length) return null;
     rule.port = ports;
   } else if (r.type === 'process_name') {
-    rule.process_path_regex = values.map((v) => `(?i)\\\\${escapeRe(v)}$`);
+    rule.process_path_regex = values.map((v) => `(?i)${LINUX ? '/' : '\\\\'}${escapeRe(v)}$`);
   } else {
     rule[r.type] = values;
     const ips = relatedIps(r);
@@ -264,7 +271,7 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
   // Which way does unmatched traffic go?
   const appMode = dnsOnly || pool || !s.apps.length ? 'all' : s.appMode;
   const final = dnsOnly || appMode === 'only' ? 'direct' : exit;
-  const appRule = appMode === 'all' ? null : { process_path_regex: s.apps.map(appRegex) };
+  const appRule = appMode === 'all' ? null : { process_path_regex: s.apps.map((a) => appRegex(a)) };
 
   // --- rule files -----------------------------------------------------------
   const ruleSets = [];
@@ -348,6 +355,9 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
 
   // --- routing -----------------------------------------------------------------
   const lan = pool && s.allowLan && !!s.lanPassword;
+  // Windows lets one port number be open twice, here and for the network. Linux wants the network's addresses one by one.
+  const lanListen = LINUX ? runtime.lan || [] : ['0.0.0.0'];
+  const lanTags = lanListen.map((_, i) => (i ? `lan-in-${i}` : 'lan-in'));
   const rules = link.rule(warpMode === 'before' ? 'warp' : 'direct');
   if (runtime.probePort) rules.push(...viaRemoteDns({ inbound: 'probe-in' }));
   if (runtime.probePort) {
@@ -359,12 +369,12 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
   rules.push({ action: 'sniff' });
   rules.push({ type: 'logical', mode: 'or', rules: [{ protocol: 'dns' }, { port: 53 }], action: 'hijack-dns' });
   // The core's own helper processes (latency tests) must never loop through the tunnel.
-  const own = [runtime.corePath, runtime.xrayPath].filter(Boolean).map((p) => `(?i)^${escapeRe(path.win32.normalize(p))}$`);
+  const own = [runtime.corePath, runtime.xrayPath].filter(Boolean).map((p) => (LINUX ? appRegex({ path: p }) : `(?i)^${escapeRe(path.win32.normalize(p))}$`));
   if (tun && own.length) rules.push({ process_path_regex: own, outbound: 'direct' });
-  if (lan) {
+  if (lan && lanListen.length) {
     // Never for the internet at large, and no way into what listens on this computer only.
-    rules.push({ type: 'logical', mode: 'and', rules: [{ inbound: 'lan-in' }, { source_ip_is_private: true, invert: true }], action: 'reject' });
-    rules.push({ inbound: 'lan-in', ip_cidr: ['127.0.0.0/8', '0.0.0.0/8', '::1/128'], action: 'reject' });
+    rules.push({ type: 'logical', mode: 'and', rules: [{ inbound: lanTags }, { source_ip_is_private: true, invert: true }], action: 'reject' });
+    rules.push({ inbound: lanTags, ip_cidr: ['127.0.0.0/8', '0.0.0.0/8', '::1/128'], action: 'reject' });
   }
   rules.push({ ip_is_private: true, outbound: 'direct' });
   rules.push(...custom);
@@ -397,7 +407,7 @@ function buildConfig({ settings, servers = [], warp, runtime }) {
   if (pool) {
     inbounds.push({ type: 'mixed', tag: 'mixed-in', listen: '127.0.0.1', listen_port: Number(s.mixedPort) });
     // The same port number for other devices. Windows hands connections to 127.0.0.1 to the inbound above.
-    if (lan) inbounds.push({ type: 'mixed', tag: 'lan-in', listen: '0.0.0.0', listen_port: Number(s.mixedPort), users: login(s.lanPassword) });
+    if (lan) lanListen.forEach((listen, i) => inbounds.push({ type: 'mixed', tag: lanTags[i], listen, listen_port: Number(s.mixedPort), users: login(s.lanPassword) }));
   }
   if (!pool && !dnsOnly && runtime.systemPort) {
     // Where the Windows proxy setting points. This traffic follows the app list.

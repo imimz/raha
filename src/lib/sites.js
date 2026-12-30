@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const http = require('http');
 const net = require('net');
 const { isOurPac, isOurPlain, PLAIN_HOST } = require('./sysproxy');
+const { LINUX } = require('./os');
 const { serviceOf, domainsOf, ipsOf } = require('./services');
 
 /**
@@ -202,7 +203,7 @@ class SiteProxy {
     const now = await this.sysproxy.peek();
     const free = (!now.enable || isOurPlain(now.server)) && (!now.pac || isOurPac(now.pac));
     if (free ? now.pac !== url : isOurPac(now.pac)) await (free ? this.sysproxy.setPac(url) : this.sysproxy.clearPac());
-    await this.applyPlain(now, free && apps.some((id) => APPS[id]?.plain));
+    await this.applyPlain(now, free && !LINUX && apps.some((id) => APPS[id]?.plain));
     this.url = url;
     this.setState(free ? 'on' : 'busy');
   }

@@ -4,6 +4,8 @@
 // which of them the next connection takes. No Electron in here.
 const { EventEmitter } = require('events');
 const path = require('path');
+const os = require('os');
+const { LINUX } = require('./os');
 const { Core, XrayCore, freePorts, portFree, sleep } = require('./core');
 const { buildConfig, slotCount, DEFAULTS } = require('./config');
 const { dropInvalid } = require('./bench');
@@ -15,6 +17,8 @@ const { tr } = require('./lang');
 const MODES = ['fastest', 'load', 'stable', 'spread', 'main'];
 const MAX = 300;          // servers in use at once; the rest of a huge subscription would only be tested for nothing
 const DEAD = 'هیچ‌کدام از سرورهای پروکسی جواب نمی‌دهند. رها مدام دوباره امتحان می‌کند.';
+/** Linux: where other devices of the network reach this computer. They change with the network, so sync() looks again. */
+const lanAddresses = () => (LINUX ? Object.entries(os.networkInterfaces()).filter(([n]) => n !== 'Raha').flatMap(([, l]) => l).filter((a) => a.family === 'IPv4' && !a.internal).map((a) => a.address).sort() : []);
 // Settings that end up in the core's configuration; the others take effect while it runs.
 const IN_CONFIG = ['mixedPort', 'allowLan', 'lanPassword', 'ipv6', 'dnsRemote', 'dnsRemoteCustom', 'dnsDirect', 'dnsDirectCustom',
   'bypassIran', 'blockAds', 'blockQuic', 'fragment', 'mux', 'rules', 'logLevel'];
@@ -96,7 +100,7 @@ class Pool extends EventEmitter {
     const { settings, servers, warp } = this.getState();
     const on = settings.keepAlive && servers.some((s) => s.outbound && !s.off);
     const signature = on ? JSON.stringify([IN_CONFIG.map((k) => settings[k]), servers.filter((s) => s.outbound).map((s) => s.id).sort(), Object.keys(this.ruleFiles?.() || {}),
-      settings.warpMode === 'before' && [settings.warpEndpoint, warp?.privateKey]]) : '';
+      settings.allowLan && lanAddresses(), settings.warpMode === 'before' && [settings.warpEndpoint, warp?.privateKey]]) : '';
     if (signature === this.signature) {
       if (this.core?.ready) { this.assign(); if (this.members.some((m) => m.alive === null && this.enabled(m))) this.check(); }
       return this.queue;
@@ -166,7 +170,7 @@ class Pool extends EventEmitter {
     const [clashPort, probePort, ...bridged] = await freePorts(2 + (n && n + 1));
     const runtime = {
       clashPort, probePort, clashSecret: core.secret, ruleFiles: this.ruleFiles?.() || {}, corePath: this.corePath(),
-      ...(n ? { dialPort: bridged[0], xrayPorts: bridged.slice(1), xrayPath: this.xrayPath() } : {}),
+      lan: lanAddresses(), ...(n ? { dialPort: bridged[0], xrayPorts: bridged.slice(1), xrayPath: this.xrayPath() } : {}),
     };
     const built = buildConfig({ settings: { ...settings, mode: 'pool' }, servers: list, warp, runtime });
     core.on('log', (t) => this.emit('log', t));
@@ -194,7 +198,7 @@ class Pool extends EventEmitter {
   /** A copy of the app that is just closing (after "run as administrator") may hold the port a little longer. */
   async waitForPort({ mixedPort, allowLan }, stale) {
     for (let i = 0; i < 12 && !stale(); i++) {
-      if (await portFree(mixedPort) && (!allowLan || await portFree(mixedPort, '0.0.0.0'))) return true;
+      if (await portFree(mixedPort) && (!allowLan || LINUX || await portFree(mixedPort, '0.0.0.0'))) return true;
       await sleep(150);
     }
     return false;

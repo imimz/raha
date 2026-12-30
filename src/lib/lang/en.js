@@ -879,6 +879,12 @@
     'هنوز روی ساعت سرور است؛ قبلاً {0} بود': 'It is still set to the server’s time; before it was {0}',
     'این چه کار می‌کند؟': 'What does this do?',
     'موقعیت گوشی: {0}': 'Phone location: {0}',
+    // Linux: src/lib/desk.js, src/lib/tunnel.js, src/main.js
+    'میزکار این لینوکس تنظیم پروکسی‌ای ندارد که رها بشناسد. روش «تونل» را انتخاب کن.': 'Raha does not know a proxy setting on this desktop. Choose “Tunnel” instead.',
+    'لینوکس نتوانست رمز مدیر را بپرسد. باید polkit (دستور pkexec) نصب باشد و رمز را درست بزنی.': 'Linux could not ask for the administrator password. polkit (the command pkexec) has to be installed, and the password has to be right.',
+    'بخش تونل اجرا نشد: {0}': 'The tunnel part did not start: {0}',
+    'این پوشه مال همه‌ی برنامه‌هاست؛ پوشه‌ی خود برنامه یا فایلش را انتخاب کن': 'All programs share this folder; choose the folder of the app itself, or its file',
+    'رها هنوز روشن است؛ دوباره بازش کنی، پنجره‌اش برمی‌گردد': 'Raha is still running; open it again and its window comes back',
   };
   if (typeof module === 'object') module.exports = texts; else window.RahaTexts = { ...window.RahaTexts, en: texts };
 }

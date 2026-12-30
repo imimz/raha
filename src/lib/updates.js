@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { TAR } = require('./system');
+const { LINUX } = require('./os');
+const { unzip } = require('./unzip');
 const { tr } = require('./lang');
 
 const RULES = {
@@ -63,8 +65,8 @@ function rulesAge(dir) {
 
 const arm = process.arch === 'arm64';
 const CORES = {
-  'sing-box': { api: 'https://api.github.com/repos/SagerNet/sing-box/releases/latest', exe: 'sing-box.exe', asset: (v) => `sing-box-${v}-windows-${arm ? 'arm64' : 'amd64'}.zip`, check: ['check', '-c'] },
-  xray: { api: 'https://api.github.com/repos/XTLS/Xray-core/releases/latest', exe: 'xray.exe', asset: () => (arm ? 'Xray-windows-arm64-v8a.zip' : 'Xray-windows-64.zip'), check: ['run', '-test', '-c'] },
+  'sing-box': { api: 'https://api.github.com/repos/SagerNet/sing-box/releases/latest', exe: LINUX ? 'sing-box' : 'sing-box.exe', asset: (v) => (LINUX ? `sing-box-${v}-linux-${arm ? 'arm64' : 'amd64'}.tar.gz` : `sing-box-${v}-windows-${arm ? 'arm64' : 'amd64'}.zip`), check: ['check', '-c'] },
+  xray: { api: 'https://api.github.com/repos/XTLS/Xray-core/releases/latest', exe: LINUX ? 'xray' : 'xray.exe', asset: () => `Xray-${LINUX ? 'linux' : 'windows'}-${arm ? 'arm64-v8a' : '64'}.zip`, check: ['run', '-test', '-c'] },
 };
 
 const coreVersion = async (exe) => (/^(?:sing-box version|Xray) (\S+)/m.exec(await run(exe, ['version'])) || [])[1] || '';
@@ -82,6 +84,17 @@ async function latestCore(fetchFn, kind = 'sing-box', api = CORES[kind].api) {
   return { kind, version, url: asset.browser_download_url, digest: asset.digest || '', size: asset.size };
 }
 
+/** The cores among the files of a release, into a new folder. */
+async function unpack(buf, dir) {
+  fs.mkdirSync(dir);
+  if (LINUX && buf.readUInt16BE(0) === 0x504b) { // "PK": the tar of Linux knows no zip files
+    for (const [name, data] of unzip(buf, (n) => /^(xray|LICENSE)$/.test(n))) fs.writeFileSync(path.join(dir, name), data, { mode: name === 'LICENSE' ? 0o644 : 0o755 });
+    return;
+  }
+  fs.writeFileSync(`${dir}.pack`, buf);
+  await run(LINUX ? 'tar' : TAR, ['-xf', `${dir}.pack`, '-C', dir]);
+}
+
 /** Installs a core only if its checksum matches and it accepts the current configuration. */
 async function installCore(fetchFn, release, { targetDir, workDir, sampleConfig }) {
   const core = CORES[release.kind || 'sing-box'];
@@ -90,9 +103,7 @@ async function installCore(fetchFn, release, { targetDir, workDir, sampleConfig 
   if (`sha256:${crypto.createHash('sha256').update(buf).digest('hex')}` !== release.digest) throw new Error(tr('فایل دانلودشده با امضای رسمی نمی‌خواند؛ نصب نشد'));
   const tmp = fs.mkdtempSync(path.join(workDir, 'core-'));
   try {
-    fs.writeFileSync(path.join(tmp, 'c.zip'), buf);
-    fs.mkdirSync(path.join(tmp, 'x'));
-    await run(TAR, ['-xf', path.join(tmp, 'c.zip'), '-C', path.join(tmp, 'x')]);
+    await unpack(buf, path.join(tmp, 'x'));
     // sing-box packs its files in a folder, Xray does not.
     const top = path.join(tmp, 'x');
     const src = fs.existsSync(path.join(top, core.exe)) ? top : path.join(top, fs.readdirSync(top)[0]);
@@ -104,8 +115,8 @@ async function installCore(fetchFn, release, { targetDir, workDir, sampleConfig 
     }
     fs.mkdirSync(targetDir, { recursive: true });
     // Xray's geo databases and wintun are not used here: routing and the tunnel are sing-box's job.
-    for (const f of fs.readdirSync(src).filter((x) => /^(sing-box|xray)\.exe$|^libcronet\.dll$|^LICENSE$/i.test(x))) fs.copyFileSync(path.join(src, f), path.join(targetDir, f));
+    for (const f of fs.readdirSync(src).filter((x) => /^(sing-box|xray)(\.exe)?$|^libcronet\.(dll|so)$|^LICENSE$/i.test(x))) fs.copyFileSync(path.join(src, f), path.join(targetDir, f));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-module.exports = { ruleFiles, rulesAge, readBody, updateRules, latestCore, installCore, coreVersion, newer, CORES };
+module.exports = { unpack, ruleFiles, rulesAge, readBody, updateRules, latestCore, installCore, coreVersion, newer, CORES };

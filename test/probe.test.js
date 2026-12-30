@@ -48,7 +48,7 @@ test('ping', async (t) => {
 });
 
 test('a page over https is fetched through the proxy, never past it', async (t) => {
-  const pem = execFileSync(path.join(__dirname, '..', 'resources', 'core', 'sing-box.exe'), ['generate', 'tls-keypair', 'site.test'], { encoding: 'utf8', windowsHide: true });
+  const pem = execFileSync(path.join(__dirname, '..', 'resources', 'core', process.platform === 'linux' ? 'sing-box' : 'sing-box.exe'), ['generate', 'tls-keypair', 'site.test'], { encoding: 'utf8', windowsHide: true });
   const web = https.createServer({ key: pem, cert: pem }, (q, r) => r.end(`fl=1\nip=203.0.113.7\nloc=DE\nwarp=off\nhost=${q.headers.host}\n`));
   const webPort = await listen(web);
   const proxy = http.createServer();

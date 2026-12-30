@@ -3,6 +3,9 @@ dist/
 # The cores are other projects' programs and large; README says where they come from.
 resources/core/*.exe
 resources/core/*.dll
+resources/core/*.so
+resources/core/sing-box
+resources/core/xray
 *.log
 # Android: made by the build, and the signing key.
 android/.gradle/
