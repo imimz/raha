@@ -1,7 +1,7 @@
 {
   "name": "raha-vpn",
   "productName": "Raha",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "description": "V2Ray / WireGuard / WARP client for Windows and Linux, powered by sing-box and Xray",
   "main": "src/main.js",
   "desktopName": "raha.desktop",

@@ -63,3 +63,36 @@ test('a page over https is fetched through the proxy, never past it', async (t) 
   assert.equal(await probe.country(port), 'DE');
   assert.deepEqual(opened, ['site.test:443', 'www.cloudflare.com:443', 'www.cloudflare.com:443']);
 });
+
+test('download speed: without the slow start, from the next site if one refuses, and stopped at once', async (t) => {
+  // Ten small pieces a second at first, as on a connection that is still speeding up, then a hundred kilobytes each.
+  let site = (q, r) => { const from = Date.now(); const p = setInterval(() => r.write(Buffer.alloc(Date.now() - from < 700 ? 5000 : 100000)), 100); r.on('close', () => clearInterval(p)); };
+  const asked = [];
+  const proxy = http.createServer((q, r) => { asked.push([q.url, q.headers['proxy-authorization']]); site(q, r); });
+  const port = await listen(proxy);
+  t.after(() => { proxy.closeAllConnections(); proxy.close(); });
+  const urls = ['http://one.test/a', 'http://two.test/b'];
+
+  const rate = await probe.speed(port, { login: 'a:b', urls, span: 2500 });
+  assert.ok(rate > 650e3 && rate < 1300e3, `${rate}`);
+  assert.deepEqual(asked, [[urls[0], `Basic ${Buffer.from('a:b').toString('base64')}`]]);
+
+  site = (q, r) => { r.write(Buffer.alloc(1000)); setTimeout(() => r.write(Buffer.alloc(8e6)), 2000); };
+  const late = await probe.speed(port, { urls, span: 3500 });
+  assert.ok(late > 2e6 && late < 5.5e6, `a pause counts, too: ${late}`);
+
+  site = (q, r) => { if (q.url === urls[0]) r.writeHead(429).end('x'.repeat(50000)); else r.end(Buffer.alloc(8e6)); };
+  const start = Date.now();
+  assert.ok(await probe.speed(port, { urls }) > 5e6, 'a quick one is not waited for');
+  assert.ok(Date.now() - start < 2000);
+
+  site = (q, r) => r.write('x');
+  assert.equal(await probe.speed(port, { urls, wait: 100, span: 300 }), null, 'hardly anything');
+  site = () => {};
+  assert.equal(await probe.speed(port, { urls, wait: 100, span: 300 }), null, 'no answer');
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 100);
+  const now = Date.now();
+  assert.equal(await probe.speed(port, { urls, signal: stop.signal }), null);
+  assert.ok(Date.now() - now < 1000, 'stopped at once');
+});

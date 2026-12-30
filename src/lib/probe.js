@@ -5,34 +5,32 @@ const tls = require('tls');
 const { SITES, countryIn } = require('./place');
 
 /**
- * GET a URL through an HTTP proxy on localhost. Resolves to { status, body, ms }.
+ * Asks for a URL through an HTTP proxy on localhost. Resolves to { res, close } as soon as the answer begins;
+ * unless closed by then, it all ends after `timeout`.
  * @param {string} [login] "user:password" of that proxy
+ * @param {AbortSignal} [signal]
  */
-function get(proxyPort, url, timeout = 8000, login = '') {
+function open(proxyPort, url, timeout, login = '', signal) {
   const auth = login ? { 'Proxy-Authorization': `Basic ${Buffer.from(login).toString('base64')}` } : {};
   const u = new URL(url);
-  const start = performance.now();
   return new Promise((resolve, reject) => {
-    let timer; let conn;
-    const fail = (e) => { clearTimeout(timer); conn?.destroy(); reject(e); };
-    timer = setTimeout(() => fail(new Error('timeout')), timeout);
-    const read = (res) => {
-      let body = '';
-      const ms = Math.max(1, Math.round(performance.now() - start));
-      res.setEncoding('utf8');
-      res.on('data', (d) => { if (body.length < 65536) body += d; });
-      res.on('error', fail);
-      res.on('end', () => { clearTimeout(timer); conn?.destroy(); resolve({ status: res.statusCode, body, ms }); });
-    };
+    let conn; let first;
+    const close = () => { clearTimeout(timer); signal?.removeEventListener('abort', stop); conn?.destroy(); first?.destroy(); };
+    const fail = (e) => { close(); reject(e); };
+    const stop = () => fail(new Error('stopped'));
+    const timer = setTimeout(() => fail(new Error('timeout')), timeout);
+    if (signal?.aborted) { stop(); return; }
+    signal?.addEventListener('abort', stop);
+    const answer = (res) => resolve({ res, close });
     const base = { host: '127.0.0.1', port: proxyPort, agent: false };
     if (u.protocol === 'http:') {
-      http.get({ ...base, path: u.href, headers: { Host: u.host, ...auth } }, read).on('error', fail);
+      first = http.get({ ...base, path: u.href, headers: { Host: u.host, ...auth } }, answer).on('error', fail);
       return;
     }
     const target = `${u.hostname}:${u.port || 443}`;
-    const req = http.request({ ...base, method: 'CONNECT', path: target, headers: { Host: target, ...auth } });
-    req.on('error', fail);
-    req.on('connect', (res, socket) => {
+    first = http.request({ ...base, method: 'CONNECT', path: target, headers: { Host: target, ...auth } });
+    first.on('error', fail);
+    first.on('connect', (res, socket) => {
       conn = socket;
       if (res.statusCode !== 200) { fail(new Error(`proxy ${res.statusCode}`)); return; }
       const secure = tls.connect({ socket, servername: u.hostname.replace(/^\[|\]$/g, '') });
@@ -40,10 +38,59 @@ function get(proxyPort, url, timeout = 8000, login = '') {
       // By an agent of its own: given as an option beside `agent: false` the socket is ignored, and the request goes out past the proxy.
       const agent = new http.Agent();
       agent.createConnection = () => secure;
-      http.get({ agent, host: u.hostname, path: u.pathname + u.search, headers: { Host: u.host, Connection: 'close' } }, read).on('error', fail);
+      http.get({ agent, host: u.hostname, path: u.pathname + u.search, headers: { Host: u.host, Connection: 'close' } }, answer).on('error', fail);
     });
-    req.end();
+    first.end();
   });
+}
+
+/** GET a small page. Resolves to { status, body, ms }. */
+async function get(proxyPort, url, timeout = 8000, login = '') {
+  const start = performance.now();
+  const { res, close } = await open(proxyPort, url, timeout, login);
+  const ms = Math.max(1, Math.round(performance.now() - start));
+  let body = '';
+  res.setEncoding('utf8');
+  try { for await (const d of res) if (body.length < 65536) body += d; } finally { close(); }
+  return { status: res.statusCode, body, ms };
+}
+
+// Where a download is measured: the next one is asked if the first refuses. Some servers cannot reach Cloudflare.
+const LIMIT = 5 * 2 ** 20;
+const FILES = [`https://speed.cloudflare.com/__down?bytes=${LIMIT}`, 'https://cachefly.cachefly.net/10mb.test'];
+/**
+ * How fast a server really downloads, in bytes a second; null if hardly anything arrives. A ping says nothing about
+ * that. The first moments, in which every connection is still speeding up, are left out if there is enough after them.
+ * @param {object} [o] { login, signal, urls, span: ms of downloading at most, wait: ms on top of that for everything before it }
+ */
+async function speed(proxyPort, { login, signal, urls = FILES, wait = 5000, span = 3500, ramp = 700 } = {}) {
+  for (const url of urls) {
+    if (signal?.aborted) return null;
+    const got = await open(proxyPort, url, wait + span, login, signal).catch(() => null);
+    if (!got) continue;
+    const { res, close } = got;
+    if (res.statusCode >= 400) { close(); continue; }
+    const rate = await new Promise((resolve) => {
+      const start = performance.now();
+      let bytes = 0; let early = 0;
+      const end = () => {
+        clearTimeout(timer);
+        const t = performance.now() - start;
+        resolve(bytes < 20000 ? null : (t > 2 * ramp && bytes > early ? (bytes - early) / (t - ramp) : bytes / Math.max(t, 1)) * 1000);
+      };
+      const timer = setTimeout(end, span);
+      res.on('data', (d) => {
+        bytes += d.length;
+        // Counted from the end of the ramp, not from the next piece: a pause there is part of how fast it is.
+        if (performance.now() - start < ramp) early = bytes;
+        if (bytes >= LIMIT) end();
+      });
+      for (const e of ['end', 'error', 'close']) res.on(e, end);
+    });
+    close();
+    if (rate) return Math.round(rate);
+  }
+  return null;
 }
 
 /**
@@ -110,4 +157,4 @@ async function country(port, login) {
   return '';
 }
 
-module.exports = { get, delay, publicIp, country };
+module.exports = { get, delay, speed, publicIp, country, LIMIT };

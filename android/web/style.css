@@ -99,6 +99,9 @@ button.way{text-align:start}
 .chip.warn{color:var(--dir);background:var(--dirsoft)}
 .ms{font-weight:650;direction:ltr;flex:none;font-variant-numeric:tabular-nums;min-width:52px;text-align:left}
 [dir=ltr] .ms{text-align:right}
+.figs{display:flex;flex-direction:column;align-items:flex-end;flex:none}
+.rate{font-size:11.5px;font-weight:600;white-space:nowrap;color:var(--dim)}
+.rate.g{color:var(--tun)}.rate.m{color:var(--dir)}.rate.b{color:var(--bad)}
 .g{color:var(--tun)}.m{color:var(--dir)}.b,.x{color:var(--bad)}
 .x{font-size:12.5px;font-weight:550;unicode-bidi:plaintext}
 .group{display:flex;align-items:center;padding:4px 2px 4px 10px}

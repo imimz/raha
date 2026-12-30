@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { Core, XrayCore, freePorts, portFree, sleep } = require('./core');
 const { buildConfig, USER } = require('./config');
-const { dropInvalid, testServers } = require('./bench');
+const { dropInvalid, testServers, speedTest } = require('./bench');
 const { Meter } = require('./meter');
 const { IPCONFIG } = require('./system');
 const { LINUX } = require('./os');
@@ -265,6 +265,9 @@ class Engine extends EventEmitter {
 
   /** Latency of many servers, measured beside the connection. */
   testServers(servers, onResult, more) { return testServers(servers, onResult, { ...this.bench(), ...more }); }
+
+  /** How fast many servers download, one after the other. */
+  speedTest(servers, on, more) { return speedTest(servers, on, { ...this.bench(), ...more }); }
 
   bench() { return { workDir: this.workDir, corePath: this.corePath(), xrayPath: this.xrayPath(), settings: this.getState().settings }; }
 

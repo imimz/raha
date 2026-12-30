@@ -1,6 +1,6 @@
 'use strict';
 // The window of Raha for Android. Everything it knows comes from logic.js.
-const { Logic, DNS_REMOTE, DNS_DIRECT, DNS_ALL, isXray, coreName } = require('./logic');
+const { Logic, MOST, DNS_REMOTE, DNS_DIRECT, DNS_ALL, isXray, coreName } = require('./logic');
 const qr = require('../../src/ui/qr');
 const { tr, num, digits, country, getLang, LANGS } = require('../../src/lib/lang');
 
@@ -45,7 +45,7 @@ const ICONS = {
   mask: 'M3 7c3 1.5 6 1.5 9 0 3 1.5 6 1.5 9 0 .5 7-1.5 10-5 10-2 0-3-2-4-2s-2 2-4 2c-3.5 0-5.5-3-5-10zM7 11.5c1-1 2.5-1 3.5 0M13.5 11.5c1-1 2.5-1 3.5 0', 
   qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v3M14 19h3M20 20v.01', 
   home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', servers: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01', apps: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
-  rules: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6', power: 'M12 3v9M6.5 7a8 8 0 1011 0', wait: 'M12 3a9 9 0 019 9',
+  rules: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6', power: 'M12 3v9M6.5 7a8 8 0 1011 0', gauge: 'M4.6 18a9 9 0 1114.8 0M12 14l4-5', wait: 'M12 3a9 9 0 019 9',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', edit: 'M4 20l1-4L16 5l3 3L8 19z', refresh: 'M20 11a8 8 0 10-2 6M20 5v6h-6', bolt: 'M13 3L5 14h6l-1 7 8-11h-6z', plus: 'M12 5v14M5 12h14',
   more: 'M12 5h.01M12 12h.01M12 19h.01', down: 'M6 9l6 6 6-6', next: 'M14 6l-6 6 6 6', close: 'M6 6l12 12M18 6L6 18', warn: 'M12 4L2.500 20h19zM12 10v4M12 17h.01', cloud: 'M7 18a5 5 0 01-.5-10A6 6 0 0118 9.5a4.3 4.3 0 010 8.5z',
   paste: 'M9 4h6v4H9zM9 6H5v14h14V6h-4', file: 'M6 3h8l5 5v13H6zM14 3v5h5', sort: 'M7 4v16M4 17l3 3 3-3M13 6h8M13 12h6M13 18h4', broom: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11l4 5M14 11l-4 5', up: 'M12 21V9M8 13l4-4 4 4M4 6V3h16v3',
@@ -232,6 +232,25 @@ function ms(s) {
   const d = s.delay;
   return d === undefined ? null : d > 0 ? h('span', { class: `ms ${d < 300 ? 'g' : d < 700 ? 'm' : 'b'}` }, num(d)) : h('span', { class: 'ms x' }, d === -2 ? tr('نامعتبر') : tr('بی‌جواب'));
 }
+/** A measured speed counts for a day; after that the server may be another one. */
+const speedOf = (s) => (s.speed >= 0 && Date.now() - s.speedAt < 86400e3 ? s.speed : undefined);
+function rate(s) {
+  if (R.speeding?.id === s.id) return h('span', { class: 'rate' }, tr('در حال تست…'));
+  const v = speedOf(s);
+  return v === undefined ? null : h('span', { class: `rate ${v >= 1e6 ? 'g' : v >= 3e5 ? 'm' : 'b'}` }, v ? size(v, tr('/ث')) : tr('دانلود نشد'));
+}
+const figures = (s) => [ms(s), rate(s)].filter(Boolean);
+/** Measures the real download speed. It costs quota and maybe mobile data, so that is said before. */
+async function speedTest(list) {
+  const ids = list.filter((s) => s.outbound).map((s) => s.id);
+  if (!ids.length) { toast(tr('هنوز سروری نداری')); return; }
+  const n = Math.min(ids.length, MOST);
+  if (ids.length > 1 && !await ask({ title: tr('تست سرعت'), ok: tr('شروع'), text: [
+    tr`از هر سرور چند مگابایت دانلود می‌شود تا سرعت واقعی‌اش معلوم شود؛ روی هم حداکثر ${size(n * 3 * 2 ** 20)} از حجم سرورهایت. تا حدود ${num(Math.max(1, Math.round(n / 10)))} دقیقه طول می‌کشد و هر وقت بخواهی متوقفش می‌کنی.`,
+    ids.length > MOST && tr` فقط ${num(MOST)} سروری که کمترین پینگ را دارند تست می‌شوند.`].filter(Boolean).join('') })) return;
+  act('speed', () => R.speed(ids), (r) => (!r ? tr('تست سرعت متوقف شد') : r.best ? tr`تندترین: ${plain(r.best.name)}، ${size(r.best.speed, tr('/ث'))}` : tr('از هیچ سروری چیزی دانلود نشد')));
+}
+const speedText = () => (R.speeding.total ? tr`تست سرعت: ${num(R.speeding.done + 1)} از ${num(R.speeding.total)}` : tr('تست سرعت: اول پینگ سرورها…'));
 function serverRow(s) {
   const o = s.outbound;
   const sel = S().selected === s.id;
@@ -239,8 +258,9 @@ function serverRow(s) {
     h('button', { class: 'pick', disabled: !o, 'aria-pressed': String(sel), onclick: () => act('select', () => R.select(s.id)) }, tile(s),
       h('span', { class: 'name' }, h('span', { class: 'cut' }, h('bdi', null, plain(s.name))),
         o ? h('span', { class: 'meta' }, h('span', { class: 'chip ltr' }, `${TYPE[o.type] || o.type}${isXray(s) && NET[o.network] ? ` ${NET[o.network]}` : ''}`), isOpen(o) && h('span', { class: 'chip warn' }, tr('بدون رمزنگاری')),
-          o.tls?.insecure && h('span', { class: 'chip warn' }, tr('گواهی بررسی نمی‌شود'))) : h('span', { class: 'sub cut' }, s.unsupported)), h('span', { id: `ms-${s.id}` }, ms(s))),
+          o.tls?.insecure && h('span', { class: 'chip warn' }, tr('گواهی بررسی نمی‌شود'))) : h('span', { class: 'sub cut' }, s.unsupported)), h('span', { id: `ms-${s.id}`, class: 'figs' }, figures(s))),
     iconBtn('more', tr`کارهای ${plain(s.name)}`, () => menu(plain(s.name), [
+      o && ['gauge', tr('تست سرعت'), () => speedTest([s])],
       ['copy', tr('کپی لینک'), () => phone('copy', s.raw).then(() => toast(tr('لینک کپی شد')))],
       ['qr', tr('نمایش QR'), () => showQr(plain(s.name), s.raw)],
       ['edit', tr('تغییر نام'), async () => { const n = await ask({ title: tr('نام سرور'), value: s.name, ok: tr('ذخیره') }); if (n) R.rename('servers', s.id, n); }],
@@ -257,7 +277,7 @@ function group(id, name, sub) {
   const all = list.length;
   if (q) list = list.filter((s) => `${s.name} ${s.server || ''} ${TYPE[s.outbound?.type] || ''}`.toLowerCase().includes(q));
   if ((!all && !sub) || (q && !list.length)) return null;
-  if (ui.sort) { const v = (s) => (s.delay > 0 ? s.delay : s.delay === undefined ? 1e6 : 1e7); list = [...list].sort((a, b) => v(a) - v(b)); }
+  if (ui.sort) { const v = (s) => (speedOf(s) ? -s.speed : speedOf(s) === 0 ? 5e6 : s.delay > 0 ? s.delay : s.delay === undefined ? 1e6 : 1e7); list = [...list].sort((a, b) => v(a) - v(b)); }
   const shown = !ui.closed.has(id) || !!q;
   const i = sub?.info;
   const days = i?.expire ? Math.ceil((i.expire * 1000 - Date.now()) / 86400e3) : null;
@@ -271,6 +291,7 @@ function group(id, name, sub) {
     sub && iconBtn(updating ? 'wait' : 'refresh', tr('به‌روزرسانی ساب'), () => act(`sub${id}`, () => R.refreshSub(sub), (r) => tr`${num(r.count)} سرور دریافت شد`), { disabled: updating, class: `icon ${updating ? 'spin' : ''}` }),
     iconBtn('more', tr`کارهای ${name}`, () => menu(name, [
       ['bolt', tr('پینگ این گروه'), () => act('test', () => R.test(id))],
+      ['gauge', tr('تست سرعت این گروه'), () => speedTest(R.data.servers.filter((s) => s.groupId === id))],
       ['broom', tr('حذف بی‌جواب‌ها'), async () => { const n = R.data.servers.filter((s) => s.groupId === id && s.delay < 0).length; if (!n) toast(tr('سرور بی‌جوابی نیست')); else if (await ask({ title: tr`${num(n)} سرور بی‌جواب حذف شود؟`, ok: tr('حذف'), danger: true })) R.removeDead(id); }],
       sub && ['copy', tr('کپی لینک ساب'), () => phone('copy', sub.url).then(() => toast(tr('لینک ساب کپی شد')))],
       sub && ['qr', tr('نمایش QR'), () => showQr(sub.name, sub.url)],
@@ -288,8 +309,9 @@ function servers() {
   const testing = !!R.testing;
   const several = list.filter((s) => s.outbound).length > 1;
   return h('div', { class: 'stack' },
-    head(tr('سرورها'), iconBtn('sort', tr('مرتب کردن بر اساس پینگ'), () => { ui.sort = !ui.sort; render(); }, { 'aria-pressed': String(ui.sort), class: `icon ${ui.sort ? 'g' : ''}` }),
-      iconBtn(testing ? 'close' : 'bolt', testing ? tr('توقف پینگ') : tr('پینگ همه'), () => (testing ? phone('stopTest') : act('test', () => R.test())), { class: `icon ${testing ? 'b' : ''}` }), iconBtn('plus', tr('اضافه کردن سرور'), adder, { class: 'icon g' })),
+    head(tr('سرورها'), iconBtn('sort', tr('سریع‌ترها اول'), () => { ui.sort = !ui.sort; render(); }, { 'aria-pressed': String(ui.sort), class: `icon ${ui.sort ? 'g' : ''}` }),
+      iconBtn(testing ? 'close' : 'bolt', testing ? tr('توقف تست') : tr('پینگ همه'), () => (testing ? R.stopTest() : act('test', () => R.test())), { class: `icon ${testing ? 'b' : ''}` }), !testing && list.length > 0 && iconBtn('gauge', tr('تست سرعت'), () => speedTest(list)), iconBtn('plus', tr('اضافه کردن سرور'), adder, { class: 'icon g' })),
+    R.speeding && h('p', { class: 'sub', id: 'speeding' }, speedText()),
     list.length > 12 && h('input', { type: 'search', id: 'search', placeholder: tr('جست‌وجوی سرور'), value: ui.search, oninput: (e) => { ui.search = e.target.value; render(); } }),
     !ui.search && (several || warp) && h('section', { class: 'card flat' }, several && specialRow('auto', tr('خودکار'), active() || tr('همیشه سریع‌ترین سرور'), 'bolt'), warp && specialRow('warp', 'Cloudflare WARP', tr('بدون سرور شخصی'), 'cloud')),
     subs.map((s) => group(s.id, s.name, s)), group('manual', tr('کانفیگ‌های من')));
@@ -558,8 +580,14 @@ window.RahaPush = (type, value) => {
   if (type === 'coreBack') { toast(tr('هسته‌ی تازه روی این گوشی بالا نیامد؛ هسته‌ی قبلی برگشت'), true); if (value === 'sing-box') setTimeout(() => phone('restart', true), 1500); return; }
   // A long list is not drawn again for each flag.
   if (type === 'place') { drawSoon ||= setTimeout(() => { drawSoon = 0; render(); }, 800); return; }
-  if (type === 'delay' && (value.ms > 0 || !R.locating)) { const s = R.asked?.[value.i]; if (s && $(`ms-${s.id}`)) $(`ms-${s.id}`).replaceChildren(...[ms({ ...s, delay: value.ms })].filter(Boolean)); return; }
+  if (type === 'delay' && (value.ms > 0 || !R.locating)) { const s = R.asked?.[value.i]; if (s && $(`ms-${s.id}`)) $(`ms-${s.id}`).replaceChildren(...figures({ ...(R.data.servers.find((x) => x.id === s.id) || s), delay: value.ms })); return; }
   if (type === 'delay') return;
+  if (type === 'speeding' || type === 'speed') {
+    if ($('speeding') && R.speeding) $('speeding').textContent = speedText();
+    const s = R.data.servers.find((x) => x.id === R.asked?.[value.i]?.id);
+    if (s) $(`ms-${s.id}`)?.replaceChildren(...figures(s));
+    return;
+  }
   if (type === 'state') {
     if (value.status === 'on' && (value.delay > 0 || value.mode === 'dns')) offerTile();
     if (value.status !== 'on') { traffic = null; ips = {}; } else if (value.since !== ips.at && (value.delay !== -1 || value.mode === 'dns')) loadIps();

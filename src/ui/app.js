@@ -275,10 +275,11 @@ function paintPool() {
   }
   $('portText')?.replaceChildren(...[portText()].flat());
 }
+const speedHelp = () => para(tr('پینگ خوب یعنی سرور زود جواب می‌دهد، نه اینکه تند دانلود می‌کند. اگر کلیپ یا فایل کند باز می‌شود، «تست سرعت» را بزن: از هر سرور چند مگابایت دانلود می‌کند و سرعت واقعی‌اش را کنارش می‌نویسد. بعد «سریع‌ترها اول» تندترین‌ها را بالا می‌آورد.'));
 const poolHelp = () => [
   para(tr('این بخش یک آدرس ثابت به تو می‌دهد. تلگرام، کلاد یا هر برنامه‌ی دیگری را که جای تنظیم پروکسی دارد به آن وصل کن؛ از آن به بعد همیشه از سرورهای همین صفحه می‌رود، چه VPN وصل باشد چه قطع.')),
   steps(tr('لینک ساب یا کانفیگ را همین‌جا اضافه کن.'), tr('روش انتخاب سرور را بزن. اگر نمی‌دانی کدام، «کمترین پینگ» خوب است.'), [tr('در تنظیم پروکسی برنامه‌ات، نشانی را '), ltr('127.0.0.1'), tr(' و پورت را '), ltr(String(S.settings.mixedPort)), tr(' بگذار. نوعش HTTP یا SOCKS5 فرقی ندارد.')]),
-  terms(...POOL.map(([, a, b]) => [a, b])), para(tr('تیک کنار هر سرور را برداری، پروکسی دیگر از آن استفاده نمی‌کند.'))];
+  terms(...POOL.map(([, a, b]) => [a, b])), speedHelp(), para(tr('تیک کنار هر سرور را برداری، پروکسی دیگر از آن استفاده نمی‌کند.'))];
 function poolRow(s) {
   const main = S.settings.poolMode === 'main' && s.ok;
   const fixed = S.settings.poolMain === s.id;
@@ -286,7 +287,7 @@ function poolRow(s) {
     h('input', { type: 'checkbox', disabled: !s.ok, checked: s.ok && !s.off, title: tr('استفاده از این سرور'), 'aria-label': tr`استفاده از ${s.name}`, onchange: (e) => act('pool', () => call('poolServer', s.id, e.target.checked)) }),
     ...serverFace(s), h('span', { class: 'sub now' }),
     main && btn('pin', fixed ? tr('سرور ثابت') : tr('ثابت کن'), () => set({ poolMain: s.id }), { kind: 'small', 'aria-pressed': String(fixed), disabled: fixed }),
-    rowButtons(s), h('span', { class: 'ms' }));
+    rowButtons(s), figures(s, h('span', { class: 'ms' })));
 }
 const LOGOS = ['telegram', 'discord', 'spotify', 'whatsapp', 'instagram', 'tiktok', 'chatgpt', 'claude', 'notion', 'slack', 'figma', 'twitch'];
 const logo = (id) => h('span', { class: `logo ${id}` }, LOGOS.includes(id) ? h('img', { src: `logos/${id}.svg`, alt: '', draggable: false }) : icon('apps'));
@@ -416,6 +417,33 @@ function paintMs(el, d) {
   el.replaceChildren(...(d > 0 ? [`${d} ms`, h('i', { class: 'bars' }, h('b'), h('b'), h('b'))] : d === -1 ? [tr('بی‌جواب')] : d === -2 ? [tr('خراب')] : []));
   return el;
 }
+/** A measured speed counts for a day; after that the server may be another one. */
+const speedOf = (s) => (s.speed >= 0 && Date.now() - s.speedAt < 86400e3 ? s.speed : undefined);
+/** Good is enough for a sharp video, poor makes even a short clip wait. */
+function rate(s) {
+  if (S.speeding?.id === s.id) return h('span', { class: 'rate wait' }, tr('در حال تست…'));
+  const v = speedOf(s);
+  if (v === undefined) return null;
+  return h('span', { class: `rate ${v >= 1e6 ? 'g' : v >= 3e5 ? 'm' : 'b'}`, title: v ? tr`سرعت دانلود، ${ago(s.speedAt)}` : tr('پینگش جواب داد، ولی در زمان تست تقریباً چیزی دانلود نشد') }, icon('save'), v ? size(v, tr('/ث')) : tr('دانلود نشد'));
+}
+const figures = (s, ms) => h('span', { class: 'figs', 'data-rate': s.id }, ms, rate(s));
+const MOST = 30; // as in lib/bench.js
+/** Measures the real download speed of these servers. @param {string} where which button shows how far it is */
+async function speedTest(list, where) {
+  const ids = list.filter((s) => s.ok).map((s) => s.id);
+  const n = Math.min(ids.length, MOST);
+  // It costs quota, which many pay for, so that is said before; one server alone is no matter.
+  if (ids.length > 1 && !await ask({ title: tr('تست سرعت'), ok: tr('شروع'), text: [
+    tr`از هر سرور چند مگابایت دانلود می‌شود تا سرعت واقعی‌اش معلوم شود؛ روی هم حداکثر ${size(n * 5 * 2 ** 20)} از حجم سرورهایت. تا حدود ${num(Math.max(1, Math.round(n / 10)))} دقیقه طول می‌کشد و هر وقت بخواهی متوقفش می‌کنی.`,
+    ids.length > MOST && tr` فقط ${num(MOST)} سروری که کمترین پینگ را دارند تست می‌شوند.`].filter(Boolean).join('') })) return;
+  act('speed', () => call('speed', ids, where), (r) => (!r ? tr('تست سرعت متوقف شد') : r.best ? tr`تندترین: ${plainName(r.best.name)}، ${size(r.best.speed, tr('/ث'))}` : tr('از هیچ سروری چیزی دانلود نشد')));
+}
+/** Becomes the button that stops the test while its own test runs. */
+function speedBtn(list, where) {
+  const j = S.speeding;
+  if (j?.where === where) return btn('close', j.total ? tr`توقف · ${num(j.done + 1)} از ${num(j.total)}` : tr('توقف تست'), () => call('speedStop'), { 'data-speed': where });
+  return btn('bolt', tr('تست سرعت'), () => speedTest(list, where), { 'data-speed': where, title: tr('سرعت دانلود واقعی هر سرور؛ پینگ این را نشان نمی‌دهد'), disabled: !!j || ui.busy.has('test') || !list.some((s) => s.ok) });
+}
 /** Windows has no pictures of flags, so they come from a font of our own. */
 const FLAG = /[\u{1F1E6}-\u{1F1FF}]{2}/u;
 const codeOf = (flag) => [...flag].map((c) => String.fromCharCode(c.codePointAt(0) - 0x1F1E6 + 65)).join('');
@@ -433,6 +461,7 @@ function serverFace(s) {
         : h('span', { class: 'sub cut', title: s.unsupported }, s.unsupported))];
 }
 const rowButtons = (s) => h('span', { class: 'tools' },
+  s.ok && iconBtn('bolt', tr('تست سرعت'), () => speedTest([s], s.id), { disabled: !!S.speeding }),
   iconBtn('copy', tr('کپی لینک'), () => call('copyLink', s.id).then(() => toast(tr('لینک کپی شد')))),
   iconBtn('qr', tr('نمایش QR'), () => call('linkOf', s.id).then((t) => showQr(s.name, t))),
   iconBtn('edit', tr('تغییر نام'), async () => { const n = await ask({ title: tr('نام سرور'), value: s.name, ok: tr('ذخیره') }); if (n) call('renameServer', s.id, n); }),
@@ -441,7 +470,7 @@ function serverRow(s) {
   const sel = S.settings.selected === s.id;
   return h('div', { class: `srv ${sel ? 'sel' : ''} ${s.ok ? '' : 'no'}` },
     h('button', { class: 'pick', disabled: !s.ok, 'aria-pressed': String(sel), onclick: () => act('select', () => call('select', s.id)) }, h('i', { class: 'radio' }), ...serverFace(s)),
-    rowButtons(s), msCell(s.id, s.delay));
+    rowButtons(s), figures(s, msCell(s.id, s.delay)));
 }
 function specialRow(id, name, text, ok = true) {
   const sel = S.settings.selected === id;
@@ -474,20 +503,21 @@ function folder(id, name, meta, tools, body) {
   const open = !ui.closed.has(id);
   return h('section', { class: 'card stack' },
     h('div', { class: 'row wrap' }, h('button', { class: 'fold', 'aria-expanded': String(open), title: open ? tr('بستن فهرست') : tr('باز کردن فهرست'), onclick: () => { ui.closed[open ? 'add' : 'delete'](id); render(true); } },
-      icon('down'), h('span', null, h('h2', { class: 'cut' }, h('bdi', null, name)), meta)), h('div', { class: 'row push' }, tools)),
+      icon('down'), h('span', null, h('h2', { class: 'cut' }, h('bdi', null, name)), meta)), h('div', { class: 'row wrap push' }, tools)),
     open && body());
 }
 function group(name, id, list, sub) {
   return folder(id, name, sub ? subInfo(sub, list.length) : h('span', { class: 'meta' }, tr`${num(list.length)} سرور`),
-    [btn('gauge', tr('تست پینگ'), () => act('test', () => call('test', id)), { busy: 'test', busyText: tr('در حال تست…'), disabled: !list.length }),
+    [btn('gauge', tr('تست پینگ'), () => act('test', () => call('test', id)), { busy: 'test', busyText: tr('در حال تست…'), disabled: !list.length || !!S.speeding }),
+      speedBtn(list, id),
       list.some((s) => s.delay < 0) && btn('broom', tr('حذف بی‌جواب‌ها'), async () => { if (await ask({ title: tr('سرورهای بی‌جواب حذف شوند؟'), text: sub ? tr('با به‌روزرسانی ساب ممکن است دوباره بیایند.') : '', ok: tr('حذف'), danger: true })) call('removeDead', id).then((n) => toast(tr`${num(n)} سرور حذف شد`)); }),
       sub && subButtons(sub)],
     () => [h('div', null, (ui.all.has(id) ? list : list.slice(0, 150)).map(serverRow)), more(id, list.length)]);
 }
-/** Searched, and the quickest first if asked for. @param {(s) => number} ping */
+/** Searched, and the quickest first if asked for: by speed where it is known, the others after them by ping. @param {(s) => number} ping */
 function sifted(list, ping) {
   const q = ui.search.trim().toLowerCase();
-  const rank = (s) => { const d = ping(s); return d > 0 ? d : d < 0 ? 1e7 : 1e6; };
+  const rank = (s) => { const v = speedOf(s); if (v) return -v; if (v === 0) return 5e6; const d = ping(s); return d > 0 ? d : d < 0 ? 1e7 : 1e6; };
   const l = list.filter((s) => !q || `${s.name} ${s.server} ${s.type}`.toLowerCase().includes(q));
   return ui.sort ? l.sort((a, b) => rank(a) - rank(b)) : l;
 }
@@ -505,6 +535,7 @@ function toolbar(proxy) {
   return h('div', { class: 'row wrap' }, h('div', { class: 'find' }, icon('search'), h('input', { type: 'search', placeholder: tr('جست‌وجو در سرورها'), 'aria-label': tr('جست‌وجو در سرورها'), value: ui.search, oninput: (e) => { ui.search = e.target.value; redrawLists(); } })),
     btn('sort', tr('سریع‌ترها اول'), () => { ui.sort = !ui.sort; render(true); }, { 'aria-pressed': String(ui.sort) }),
     proxy && btn('gauge', tr('تست پینگ'), () => act('check', () => call('poolCheck')), { busy: 'check', busyText: tr('در حال تست…'), disabled: S.pool.status !== 'on' }),
+    proxy && speedBtn(proxyList().filter((s) => !s.off), 'proxy'),
     !proxy && S.subs.filter((s) => !s.proxy).length > 1 && btn('refresh', tr('به‌روزرسانی همه'), () => act('all', () => call('refreshAll'), (r) => tr`${num(r.ok)} ساب به‌روز شد${r.failed ? tr`، ${num(r.failed)} ناموفق` : ''}`), { busy: 'all' }),
     btn('plus', tr('افزودن کانفیگ'), () => openAdder(proxy), { kind: 'main' }));
 }
@@ -594,7 +625,7 @@ function serversPage() {
   const has = vpnList().length > 0 || S.subs.some((s) => !s.proxy);
   return h('div', { class: 'stack' }, head(tr('سرورهای VPN'), tr('سروری که دکمه‌ی اتصال خانه به آن وصل می‌شود.'), () => [
     steps(tr('«افزودن کانفیگ» را بزن و لینک ساب، لینک کانفیگ یا متن فایل WireGuard را بچسبان. نوعش خودکار تشخیص داده می‌شود.'), tr('«تست پینگ» را بزن تا معلوم شود کدام سرورها جواب می‌دهند. عدد کمتر بهتر است.'), tr('روی یک سرور بزن تا انتخاب شود، یا «خودکار» را بگذار تا رها سریع‌ترین را پیدا کند.')),
-    para(tr('پینگ یعنی یک رفت‌وبرگشت واقعی تا سایت، از داخل همان سرور و روی اتصال باز. زیر ۳۰۰ خوب است و بالای ۷۰۰ کند.')), para(tr('این سرورها فقط برای VPN هستند. بخش «پروکسی» سرورهای خودش را دارد.'))]),
+    para(tr('پینگ یعنی یک رفت‌وبرگشت واقعی تا سایت، از داخل همان سرور و روی اتصال باز. زیر ۳۰۰ خوب است و بالای ۷۰۰ کند.')), speedHelp(), para(tr('این سرورها فقط برای VPN هستند. بخش «پروکسی» سرورهای خودش را دارد.'))]),
     has ? toolbar(false) : firstServer(false), serverLists());
 }
 
@@ -962,6 +993,21 @@ window.raha.on((type, v) => {
   if (type === 'pool') { S.pool = v.pool; S.stats = v.stats; renderSoon(); }
   if (type === 'stats') { S.stats = v; if (page === 'proxy') paintPool(); else if (page === 'home') $('portText')?.replaceChildren(...[portText()].flat()); }
   if (type === 'delay') { const s = S.servers.find((x) => x.id === v.id); if (s) s.delay = v.ms; const el = document.querySelector(`[data-ms="${CSS.escape(v.id)}"]`); if (el) paintMs(el, v.ms); }
+  if (type === 'speed') {
+    const s = S.servers.find((x) => x.id === v.id);
+    const was = S.speeding?.id;
+    S.speeding = v.job;
+    if (s) Object.assign(s, v.patch);
+    // A long list is not drawn again for each one; only its order waits for the end of the test.
+    for (const id of new Set([was, v.id])) {
+      const x = S.servers.find((y) => y.id === id);
+      const el = x && document.querySelector(`[data-rate="${CSS.escape(id)}"]`);
+      if (!el) continue;
+      if (el.firstChild.dataset.ms) paintMs(el.firstChild, x.delay);
+      el.replaceChildren(...[el.firstChild, rate(x)].filter(Boolean));
+    }
+    for (const b of document.querySelectorAll('[data-speed]')) if (b.dataset.speed === v.job?.where) b.replaceWith(speedBtn([], v.job.where));
+  }
   if (type === 'scan') { scan = v; if ($('scan')) $('scan').textContent = scanText(); }
   if (type === 'log' && $('log')) { const p = $('log'); const end = p.scrollHeight - p.scrollTop - p.clientHeight < 40; p.append(v); while (p.childNodes.length > 1200) p.firstChild.remove(); if (end) p.scrollTop = p.scrollHeight; }
   if (type === 'traffic') {

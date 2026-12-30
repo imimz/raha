@@ -196,3 +196,14 @@ test('Google Play Games counts as one program, emulator included', { skip: LINUX
   fs.mkdirSync(emu, { recursive: true }); fs.writeFileSync(path.join(emu, 'crosvm.exe'), '');
   assert.equal(apps.playGames([dir]), path.join(dir, 'Google', 'Play Games'));
 });
+
+test('a measured speed stays with its server through a refresh, but not on a copy', () => {
+  const link = 'trojan://p@h.com:443#mine';
+  const data = { settings: {}, subs: [{ id: 's', url: 'https://a.b/c', name: 'x' }], servers: [] };
+  lib.applySub(data, data.subs[0], link);
+  Object.assign(data.servers[0], { speed: 5, speedAt: 7, delay: 9 });
+  lib.applySub(data, data.subs[0], link);
+  assert.deepEqual([data.servers[0].speed, data.servers[0].speedAt], [5, 7]);
+  lib.copyToProxy(data);
+  assert.deepEqual([data.servers.length, data.servers[1].speed, data.servers[1].speedAt, data.servers[1].delay], [2, undefined, undefined, undefined]);
+});

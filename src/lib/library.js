@@ -43,7 +43,7 @@ function copyToProxy(data, pred = () => true) {
     const sub = data.subs.find((x) => x.id === s.groupId);
     const groupId = sub ? id('proxy-sub', sub.url) : 'proxy';
     if (sub && !data.subs.some((x) => x.id === groupId)) data.subs.push({ ...sub, id: groupId, proxy: true });
-    const { delay, ...rest } = s;
+    const { delay, speed, speedAt, ...rest } = s;
     const copy = { ...rest, id: id(groupId, s.raw), groupId };
     if (!known.has(copy.id)) { known.add(copy.id); data.servers.push(copy); added++; }
   }
@@ -85,6 +85,7 @@ function applySub(data, sub, body, headers = {}) {
   for (const s of fresh) {
     const was = before.get(s.id) || before.get(s.name);
     if (was?.delay !== undefined) s.delay = was.delay;
+    if (was?.speedAt) { s.speed = was.speed; s.speedAt = was.speedAt; }
     if (was?.off) s.off = true;
     if (was?.country) s.country = was.country;
     if (was?.asked) s.asked = was.asked;

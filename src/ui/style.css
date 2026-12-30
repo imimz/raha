@@ -193,6 +193,10 @@ input[type=radio],input[type=checkbox]{accent-color:var(--tunfield);width:17px;h
 .sub{font-size:12.5px;color:var(--dim)}
 .ms{min-width:88px;font-weight:650;direction:ltr;display:flex;align-items:center;justify-content:flex-start;gap:8px;flex:none;font-variant-numeric:tabular-nums}
 .ms.g{color:var(--tun)}.ms.m{color:var(--dir)}.ms.b,.ms.x{color:var(--bad)}
+.figs{display:flex;flex-direction:column;align-items:flex-end;gap:1px;flex:none;min-width:88px}
+.rate{display:flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--dim);white-space:nowrap}
+.rate svg.i{width:13px;height:13px}
+.rate.g{color:var(--tun)}.rate.m{color:var(--dir)}.rate.b{color:var(--bad)}
 .bars{display:flex;align-items:flex-end;gap:2px;height:14px}
 .bars b{width:4px;border-radius:1.5px;background:color-mix(in srgb,var(--dim) 35%,transparent)}
 .bars b:nth-child(1){height:5px}.bars b:nth-child(2){height:9px}.bars b:nth-child(3){height:14px}

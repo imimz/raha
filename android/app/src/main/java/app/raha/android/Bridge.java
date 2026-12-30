@@ -28,6 +28,8 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -76,6 +78,7 @@ final class Bridge {
             case "logs": return State.logs();
             case "check": Runner.setup(c); try { Core.check(a.getString(0)); return ""; } catch (Exception e) { return String.valueOf(e.getMessage()); }
             case "test": test(a.getJSONObject(0), a.getInt(1)); return null;
+            case "speed": speed(a.getJSONObject(0), a.getInt(1)); return null;
             case "stopTest": { Runner t = test; if (t != null) t.stop(); return null; }
             case "get": { Runner r = RahaService.running(); if (r == null || r.core() == null) throw new IOException(Lang.t("وصل نیست", "Not connected")); return r.core().get(a.getString(0), Runner.USER, a.getString(1), 10000); }
             case "http": return http(a.getJSONObject(0));
@@ -210,6 +213,55 @@ final class Bridge {
                 all[t].start();
             }
             for (Thread t : all) t.join();
+        } finally { r.stop(); if (test == r) test = null; }
+    }
+
+    /**
+     * How fast each server downloads, after a ping of them all ("delay" messages): the ones with the lowest ping, one by
+     * one, as two at a time would only share the phone's own line. "speeding" names the next one, "speed" is bytes a second.
+     * The core's Delay takes the best of three downloads on one connection, so the slow start of a connection hardly counts.
+     */
+    private void speed(JSONObject run, int count) throws Exception {
+        Context c = activity.getApplicationContext();
+        Runner r = new Runner(c, run);
+        test = r;
+        try {
+            r.start(new Outside(c));
+            int[] ms = new int[count];
+            AtomicInteger next = new AtomicInteger();
+            Thread[] all = new Thread[Math.min(12, count)];
+            for (int t = 0; t < all.length; t++) {
+                all[t] = new Thread(() -> {
+                    for (int i; (i = next.getAndIncrement()) < count && r.core() != null; ) {
+                        ms[i] = r.delay("test-in", "t" + i, 7000);
+                        if (r.core() == null) return;
+                        try { State.push("delay", new JSONObject().put("i", i).put("ms", ms[i])); } catch (JSONException ignored) { /* cannot happen */ }
+                    }
+                }, "test");
+                all[t].start();
+            }
+            for (Thread t : all) t.join();
+            List<Integer> order = new ArrayList<>();
+            for (int i = 0; i < count; i++) if (ms[i] > 0) order.add(i);
+            Collections.sort(order, (a, b) -> Integer.compare(ms[a], ms[b]));
+            int most = Math.min(order.size(), run.getInt("most"));
+            JSONArray files = run.getJSONArray("files");
+            for (int k = 0; k < most && r.core() != null; k++) {
+                int i = order.get(k);
+                State.push("speeding", new JSONObject().put("i", i).put("done", k).put("total", most));
+                long rate = 0;
+                for (int f = 0; f < files.length() && rate == 0; f++) {
+                    Box b = r.core();
+                    if (b == null) return;
+                    JSONObject file = files.getJSONObject(f);
+                    long start = System.currentTimeMillis();
+                    int took = b.delay("test-in", "t" + i, file.getString("url"), 12000);
+                    // One round trip of it is only the asking.
+                    if (took > 0) rate = file.getLong("bytes") * 1000 / Math.max(took - ms[i], Math.max(1, took / 4));
+                    else if (System.currentTimeMillis() - start > 11000) break; // it did begin, but far too slowly
+                }
+                if (r.core() != null) State.push("speed", new JSONObject().put("i", i).put("speed", rate));
+            }
         } finally { r.stop(); if (test == r) test = null; }
     }
 

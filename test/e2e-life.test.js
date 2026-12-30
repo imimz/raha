@@ -49,3 +49,26 @@ test('quick connect/disconnect clicks end up off, with no core left', async () =
   assert.equal(e.state.status, 'off'); assert.equal(e.core, null);
 });
 
+
+test('speed test: pings first, measures the living one by one, can be stopped', async () => {
+  const e = makeEngine('speed', { mixedPort: await freePort() });
+  const dead = { id: 'dead', outbound: { type: 'shadowsocks', server: '127.0.0.1', server_port: 9, method: 'aes-256-gcm', password: 'x' } };
+  const bad = { id: 'bad', outbound: { ...dead.outbound, method: 'nonsense' } };
+  const urls = [`http://${HIDDEN}:${webPort}/file`];
+  const run = async (list, more = {}) => {
+    const got = { delay: {}, speed: {}, next: [] };
+    let now = '';
+    await e.speedTest(list, { delay: (id, ms) => { got.delay[id] = ms; }, next: (id, done, total) => { assert.equal(now, ''); now = id; got.next.push([done, total]); more.next?.(); }, speed: (id, v) => { assert.equal(now, id); now = ''; got.speed[id] = v; } }, { urls, ...more });
+    return got;
+  };
+  const got = await run([bad, dead, ...servers]);
+  assert.deepEqual([got.delay.bad, got.delay.dead, got.speed.bad, got.speed.dead], [-2, -1, undefined, undefined]);
+  assert.equal(Object.keys(got.speed).length, servers.length);
+  for (const s of servers) assert.ok(got.speed[s.id] > 1e6, `${s.id} ${got.speed[s.id]}`);
+  assert.deepEqual(got.next, servers.map((_, i) => [i, servers.length]));
+
+  const stop = new AbortController();
+  const half = await run(servers, { signal: stop.signal, next: () => stop.abort() });
+  assert.deepEqual([half.next.length, Object.keys(half.speed).length], [1, 0]);
+  assert.ok(!fs.existsSync(path.join(e.workDir, 'test', 'core.pid')), 'its core is gone');
+});

@@ -25,6 +25,9 @@ const RULES = {
   'geoip-ir': 'https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/rule-set/geoip-ir.srs',
   ads: 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs',
 };
+// What the speed test downloads, up to three times for one server: a megabyte is the most the core reads of an answer.
+const FILES = [{ url: 'https://speed.cloudflare.com/__down?bytes=1048576', bytes: 1048576 }, { url: 'https://cachefly.cachefly.net/1mb.test', bytes: 1048576 }];
+const MOST = 30; // servers of one speed test
 const RELEASES = 'https://github.com/imimz/raha/releases';
 const NEEDS_RESTART = ['mode', 'appMode', 'apps', 'mtu', 'ipv6', 'dnsRemote', 'dnsRemoteCustom', 'dnsDirect', 'dnsDirectCustom', 'dnsMode', 'dnsModeCustom', 'bypassIran', 'blockAds', 'blockQuic',
   'fragment', 'mux', 'mixedPort', 'proxyToo', 'warpMode', 'warpEndpoint', 'logLevel'];
@@ -290,6 +293,32 @@ class Logic {
     } finally { this.testing = null; this.changed(); }
   }
 
+  /**
+   * Real download speed, one server after the other. Resolves to { best: { name, speed } or null }; to null if stopped.
+   * @param {string[]} ids
+   */
+  async speed(ids) {
+    if (this.testing) throw new Error(tr('یک تست دیگر در حال اجراست'));
+    const all = this.data.servers.filter((s) => s.outbound && ids.includes(s.id));
+    this.testing = new Map(all.map((s) => [s.id, true]));
+    this.speeding = { id: '', done: 0, total: 0, best: null, stopped: false };
+    const job = this.speeding;
+    this.tell('changed');
+    try {
+      if (this.locating) { await this.phone('stopTest'); await this.locating; }
+      const good = await this.good(all);
+      for (const s of all) if (!good.includes(s)) { s.delay = -2; this.testing.delete(s.id); }
+      if (good.length && !job.stopped) {
+        this.asked = good;
+        const built = buildTestConfig({ settings: this.data.settings, servers: good, runtime: RUNTIME(good) });
+        await this.phone('speed', { ...this.finish(built, good), testUrl: this.data.settings.testUrl, files: FILES, most: MOST }, good.length);
+      }
+      return job.stopped ? null : { best: job.best };
+    } finally { this.asked = null; this.testing = null; this.speeding = null; this.changed(); }
+  }
+
+  stopTest() { if (this.speeding) this.speeding.stopped = true; return this.phone('stopTest'); }
+
   async ask(good, where) {
     this.asked = good;
     try {
@@ -472,6 +501,12 @@ class Logic {
       if (this.locating) { if (value.ms > 0) this.answered = true; else this.silent.push(s); }
       if (now && (value.ms > 0 || !this.locating)) now.delay = value.ms;
       this.testing?.delete(s.id);
+    } else if (type === 'speeding' && this.speeding) Object.assign(this.speeding, { id: this.asked[value.i].id, done: value.done, total: value.total });
+    else if (type === 'speed' && this.speeding) {
+      const s = this.data.servers.find((x) => x.id === this.asked[value.i].id);
+      this.speeding.id = '';
+      if (s) Object.assign(s, { speed: value.speed, speedAt: Date.now() });
+      if (s && value.speed > (this.speeding.best?.speed || 0)) this.speeding.best = { name: s.name, speed: value.speed };
     } else if (type === 'place' && this.asked) {
       place.settle(this.data.servers, this.asked[value.i].raw, value.country);
     } else if (type === 'download') Object.assign(this.update, value);
@@ -501,4 +536,4 @@ const newer = (a, b) => {
   return false;
 };
 
-module.exports = { Logic, DEFAULTS, RULES, DNS_REMOTE, DNS_DIRECT, DNS_ALL, isXray, newer, coreName };
+module.exports = { MOST, Logic, DEFAULTS, RULES, DNS_REMOTE, DNS_DIRECT, DNS_ALL, isXray, newer, coreName };

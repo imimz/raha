@@ -35,6 +35,8 @@ const proxyKey = argv.find((a) => a.startsWith('--proxy-key='))?.slice(12);
 const pretend = argv.find((a) => a.startsWith('--computer='))?.slice(11);
 // They also bring a release page of their own; only one on this computer is accepted.
 const releases = argv.find((a) => /^--releases=http:\/\/127\.0\.0\.1:\d+$/.test(a))?.slice(11) || selfupdate.HOME;
+// And a file whose download is measured.
+const speedUrl = argv.find((a) => /^--speed-url=http:\/\//.test(a))?.slice(12);
 app.setAppUserModelId('app.raha.vpn');
 
 if (!app.requestSingleInstanceLock()) {
@@ -206,7 +208,7 @@ async function installUpdate() {
 }
 
 /** What a copy that starts in place of this one has to be told again. */
-const keptArgs = () => argv.filter((a) => /^--(data|proxy-key|computer|releases|remote-debugging-port)=|^--(offscreen|disable-gpu)$/.test(a));
+const keptArgs = () => argv.filter((a) => /^--(data|proxy-key|computer|releases|speed-url|remote-debugging-port)=|^--(offscreen|disable-gpu)$/.test(a));
 
 /** The first start after an update: did it work? Also sweeps away what a broken download left. */
 function afterUpdate() {
@@ -222,12 +224,13 @@ function afterUpdate() {
 // --- state shared with the window ------------------------------------------------------
 const push = (type, value) => { if (win && !win.isDestroyed()) win.webContents.send('push', type, value); };
 
+let speedJob = null; // the speed test that is running
 function snapshot() {
   const mine = new Set(library.proxyServers(data));
   return {
     settings: data.settings, subs: data.subs, state: engine.state, disguise: disguise.state, pool: pool.state, stats, dirty, admin: isAdmin(), linux: LINUX, traffic, sites: { state: sites.state, more: data.settings.rules.map(related), apps: Object.entries(APPS).map(([id, { name, note, own }]) => ({ id, name, note: note && tr(note), own })) },
     servers: data.servers.map((x) => { const { outbound, raw, ...s } = x; return { ...s, proxy: mine.has(x), ok: !!outbound, net: isXray({ outbound }) ? outbound.network : undefined, secure: !outbound || isSecure(outbound), unchecked: !!outbound?.tls?.insecure }; }),
-    update,
+    update, speeding: speedJob && { where: speedJob.where, id: speedJob.id, done: speedJob.done, total: speedJob.total },
     warp: data.warp && { plus: data.warp.plus, addresses: data.warp.addresses, createdAt: data.warp.createdAt },
     dns: { remote: labels(DNS_REMOTE), direct: labels(DNS_DIRECT), all: labels(DNS_ALL) },
     rulesReady: Object.keys(updates.ruleFiles(rulesDir)), version: app.getVersion(), cores: current, playGames: playGames(),
@@ -499,7 +502,7 @@ const api = {
   copyLink: (id) => { const s = data.servers.find((x) => x.id === id); if (s) clipboard.writeText(s.raw); },
   copySub: (id) => { const s = data.subs.find((x) => x.id === id); if (s) clipboard.writeText(s.url); },
   test: async (groupId) => {
-    if (testing) return;
+    if (testing) throw new Error(tr('یک تست دیگر در حال اجراست'));
     testing = true;
     try {
       const list = data.servers.filter((s) => !groupId || s.groupId === groupId);
@@ -509,6 +512,29 @@ const api = {
       }, { want: (s) => place.stale(s), found: foundPlace });
     } finally { testing = false; changed(); }
   },
+  /**
+   * Resolves to { best: { name, speed } or null }; to null if the user stopped it.
+   * @param {string} where which button began it: that one shows how far it is
+   */
+  speed: async (ids, where) => {
+    if (testing) throw new Error(tr('یک تست دیگر در حال اجراست'));
+    testing = true;
+    const job = speedJob = { where: String(where), id: '', done: 0, total: 0, stop: new AbortController() };
+    const { signal } = job.stop;
+    const tell = (id, patch) => { const s = data.servers.find((x) => x.id === id); if (s) Object.assign(s, patch); push('speed', { id, patch, job: snapshot().speeding }); };
+    push('snapshot', snapshot());
+    let best = null;
+    try {
+      job.end = engine.speedTest(data.servers.filter((s) => ids.includes(s.id)), {
+        delay: (id, ms) => tell(id, { delay: ms }),
+        next: (id, done, total) => { Object.assign(job, { id, done, total }); tell(id, {}); },
+        speed: (id, speed) => { job.id = ''; tell(id, { speed, speedAt: Date.now() }); if (speed > (best?.speed || 0)) best = { name: data.servers.find((s) => s.id === id)?.name, speed }; },
+      }, { signal, urls: speedUrl && [speedUrl] });
+      await job.end;
+      return signal.aborted ? null : { best };
+    } finally { testing = false; speedJob = null; changed(); }
+  },
+  speedStop: () => speedJob?.stop.abort(),
   // Raha's own traffic never enters the tunnel, so it is no choice.
   apps: async () => (await listApps((p) => shell.readShortcutLink(p))).filter((a) => a.path.toLowerCase() !== process.execPath.toLowerCase() && !(LINUX && `${portableFile || process.execPath}/`.startsWith(`${a.path}/`))),
   icon: async (p) => {
@@ -778,7 +804,8 @@ async function quit() {
   if (quitting) return;
   quitting = true;
   if (update.state === 'downloading') stopDownload.abort();
-  try { await Promise.all([sites.stop(), engine.disconnect(), pool.stop(), syncDisguise()]); } catch { /* leaving anyway */ }
+  speedJob?.stop.abort();
+  try { await Promise.all([speedJob?.end?.catch(() => {}), sites.stop(), engine.disconnect(), pool.stop(), syncDisguise()]); } catch { /* leaving anyway */ }
   tunnel?.stop();
   clearTimeout(saveTimer);
   store.save();

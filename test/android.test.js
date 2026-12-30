@@ -146,6 +146,33 @@ test('delays come back to the right servers, and refused ones are marked', async
   assert.equal(logic.removeDead('manual'), 1);
 });
 
+test('speeds come back to the right servers, the fastest is named, and it can be stopped', async () => {
+  let logic; let during; let asked;
+  const stopped = [];
+  ({ logic } = await make(null, { stopTest: () => { stopped.push(1); }, speed: async (r, count) => {
+    asked = r;
+    assert.equal(accepted('sing-box.exe', r.config), '');
+    for (let i = 0; i < count; i++) logic.heard('delay', { i, ms: 100 + i });
+    if (stopped.wanted) { await logic.stopTest(); return; }
+    logic.heard('speeding', { i: 1, done: 0, total: 2 });
+    during = { ...logic.speeding };
+    logic.heard('speed', { i: 1, speed: 2e6 });
+    logic.heard('speeding', { i: 0, done: 1, total: 2 });
+    logic.heard('speed', { i: 0, speed: 0 });
+  } }));
+  await logic.add(LINKS);
+  const [a, b, c] = logic.data.servers;
+  assert.deepEqual(await logic.speed([a.id, b.id, c.id]), { best: { name: b.name, speed: 2e6 } });
+  assert.deepEqual([during.id, during.done, during.total], [b.id, 0, 2]);
+  assert.ok(asked.most > 0 && asked.files.every((f) => f.bytes <= 1 << 20 && /^https:/.test(f.url)), 'the core reads no more than a megabyte of an answer');
+  assert.deepEqual([a.speed, b.speed, c.speed, c.delay], [0, 2e6, undefined, 102]);
+  assert.ok(Date.now() - b.speedAt < 5000);
+  assert.deepEqual([logic.testing, logic.speeding], [null, null]);
+  stopped.wanted = true;
+  assert.equal(await logic.speed([a.id]), null);
+  assert.equal(stopped.length, 1);
+});
+
 test('the backup of Raha for Windows can be read', async () => {
   const windows = {
     raha: 1, proxySplit: true, settings: { mode: 'proxy', appMode: 'only', apps: [{ name: 'x', path: 'C:\\x.exe' }], selected: 'v', bypassIran: false, mixedPort: 808,

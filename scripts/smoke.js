@@ -45,7 +45,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   // The app pauses its live lists while another window covers it; the flag keeps that out of the test.
   const child = spawn(exe, [...(packed ? [] : [root]), `--data=${data}`, `--proxy-key=${key}`, `--computer=${pc}`, `--remote-debugging-port=${port}`,
     // Without the graphics card: where its process cannot start, taking a picture may wait forever.
-    '--disable-features=CalculateNativeWinOcclusion', '--disable-gpu', ...(LINUX ? [] : ['--offscreen']), `--releases=http://127.0.0.1:${sub.address().port}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+    '--disable-features=CalculateNativeWinOcclusion', '--disable-gpu', ...(LINUX ? [] : ['--offscreen']), `--releases=http://127.0.0.1:${sub.address().port}`, `--speed-url=http://${fx.HIDDEN}:${fx.webPort}/file`], { stdio: ['ignore', 'pipe', 'pipe'] });
   let stderr = ''; child.stderr.on('data', (d) => { stderr += d; });
   let ws; let n = 0; const wait = new Map();
   const send = (method, params = {}) => new Promise((resolve, reject) => {
@@ -88,7 +88,16 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
     check('unencrypted xhttp explains itself', await js("S.servers.filter(s=>!s.ok).length===1&&/رمزنگاری/.test(S.servers.find(s=>!s.ok).unsupported)"));
     await js("[...document.querySelectorAll('.btn')].find(b=>b.textContent.includes('تست پینگ')).click()");
     check('latency test from the UI', await until('S.servers.filter(s=>s.delay>0).length===14', 25000), await js('S.servers.filter(s=>s.delay>0).length'));
-    await shot('2-servers');
+    await until("document.querySelector('[data-speed]')?.disabled===false", 60000); await js("document.querySelector('[data-speed]').click()");
+    check('the speed test says what it costs', await until("$('dlg').open") && await js("/مگابایت/.test($('dlg').textContent)"), await js("$('dlg').textContent")); await shot('2-speed-ask');
+    await js("document.querySelector('#dlg .btn.main').click()");
+    check('it shows how far it is', await until("S.speeding?.total===14&&/توقف/.test(document.querySelector('[data-speed]').textContent)&&!!document.querySelector('.rate.wait')", 25000), await js('JSON.stringify(S.speeding)')); await shot('2-speed-now');
+    check('every server gets its speed', await until("!S.speeding&&S.servers.filter(s=>s.speed>0).length===14&&document.querySelectorAll('.rate.g').length===14", 90000), await js("document.querySelectorAll('.rate.g').length"));
+    await until("document.querySelector('[data-speed]')?.disabled===false", 60000); await js("document.querySelector('[data-speed]').click()"); await until("$('dlg').open"); await js("document.querySelector('#dlg .btn.main').click()"); await until('!!S.speeding');
+    await js("document.querySelector('[data-speed]').click()"); check('and it can be stopped', await until("!S.speeding&&/تست سرعت/.test(document.querySelector('[data-speed]').textContent)"));
+    await js("[...document.querySelectorAll('.btn')].find(b=>b.textContent.includes('سریع‌ترها')).click()");
+    check('fastest first goes by the measured speed', await js("(()=>{const l=[...document.querySelectorAll('[data-rate]')].map(x=>S.servers.find(s=>s.id===x.dataset.rate).speed||0);return l.every((v,i)=>!i||l[i-1]>=v)})()"));
+    await shot('2-servers'); await js("[...document.querySelectorAll('.btn')].find(b=>b.textContent.includes('سریع‌ترها')).click()");
     await fx.sleep(3500); await js("[...document.querySelectorAll('.srv')].at(-1).scrollIntoView()"); await shot('2-servers-end');
     await js("raha.call('select',S.servers.find(s=>s.name==='xreality').id)");
     // The app itself keeps the port open while "off".
@@ -113,7 +122,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
     check('a server left out is not used', await until("S.stats.find(x=>x.used)&&S.stats.find(x=>x.used).id!==S.settings.poolMain"));
     await js("raha.call('poolServer',S.settings.poolMain,true)");
     check('and used again when put back', await until("S.stats.find(x=>x.used)?.id===S.settings.poolMain"));
-    await js("$('page').scrollTop=360"); await shot('9-proxy-main');
+    await js("$('page').scrollTop=360"); check('the proxy section has its own speed test', await js("document.querySelector('[data-speed=proxy]')?.disabled===false")); await shot('9-proxy-main');
     check('a proxy server cannot become the VPN server', await js("raha.call('select',proxyList()[0].id).then(()=>false,()=>true)"));
     await js("raha.call('settings',{poolMode:'load'})");
     await js("document.querySelector('.power').click()");
