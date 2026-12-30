@@ -4,13 +4,14 @@
 
 <h1 align="center">رها</h1>
 
-<p align="center">کلاینت V2Ray، WireGuard و WARP برای ویندوز ۱۰ و ۱۱ و اندروید ۷ به بالا، بر پایه‌ی هسته‌های sing-box 1.14 و Xray 26.12. رایگان و متن‌باز، به فارسی و انگلیسی.</p>
+<p align="center">کلاینت V2Ray، WireGuard و WARP برای ویندوز ۱۰ و ۱۱، اندروید ۷ به بالا و لینوکس (آزمایشی)، بر پایه‌ی هسته‌های sing-box 1.14 و Xray 26.12. رایگان و متن‌باز، به فارسی و انگلیسی.</p>
 
-<p align="center" dir="ltr">A free, open-source V2Ray, WireGuard and WARP client for Windows 10/11 and Android 7+, in English and Persian.</p>
+<p align="center" dir="ltr">A free, open-source V2Ray, WireGuard and WARP client for Windows 10/11, Android 7+ and Linux (experimental), in English and Persian.</p>
 
 <p align="center">
-<a href="https://github.com/imimz/raha/releases/download/v1.16.0/Raha-Setup-1.16.0.exe"><img height="36" alt="دانلود برای ویندوز" src="https://img.shields.io/badge/Windows-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8%2BPC9zdmc%2B"></a>
-<a href="https://github.com/imimz/raha/releases/download/v1.16.0/Raha-Android-1.16.0.apk"><img height="36" alt="دانلود برای اندروید" src="https://img.shields.io/badge/Android-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=android&amp;logoColor=white"></a>
+<a href="https://github.com/imimz/raha/releases/download/v1.17.0/Raha-Setup-1.17.0.exe"><img height="36" alt="دانلود برای ویندوز" src="https://img.shields.io/badge/Windows-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8%2BPC9zdmc%2B"></a>
+<a href="https://github.com/imimz/raha/releases/download/v1.17.0/Raha-Android-1.17.0.apk"><img height="36" alt="دانلود برای اندروید" src="https://img.shields.io/badge/Android-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=android&amp;logoColor=white"></a>
+<a href="https://github.com/imimz/raha/releases/download/v1.17.0/Raha-Linux-1.17.0.deb"><img height="36" alt="دانلود برای لینوکس، آزمایشی" src="https://img.shields.io/badge/Linux%20(beta)-Download-10796d?style=for-the-badge&amp;labelColor=30363d&amp;logo=linux&amp;logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -18,7 +19,7 @@
 <a href="https://github.com/imimz/raha/releases"><img alt="تعداد دانلود" src="https://img.shields.io/github/downloads/imimz/raha/total?style=flat-square&amp;label=downloads&amp;color=10796d"></a>
 </p>
 
-<p align="center"><a href="https://github.com/imimz/raha/releases/download/v1.16.0/Raha-Portable-1.16.0.exe">ویندوز بدون نصب</a> · <a href="https://github.com/imimz/raha/releases">همه‌ی نسخه‌ها</a></p>
+<p align="center"><a href="https://github.com/imimz/raha/releases/download/v1.17.0/Raha-Portable-1.17.0.exe">ویندوز بدون نصب</a> · <a href="https://github.com/imimz/raha/releases/download/v1.17.0/Raha-Linux-1.17.0.AppImage">لینوکس، AppImage</a> · <a href="https://github.com/imimz/raha/releases">همه‌ی نسخه‌ها</a></p>
 
 ![رها: فهرست سرورها و برنامه‌های معروف](shots/raha-1.8.1.png)
 
@@ -110,6 +111,27 @@
 - **اعلان بالای گوشی:** سرعت دانلود و آپلود، حجم مصرف‌شده، پینگ و مدت اتصال را نشان می‌دهد. اگر اینترنت یا سرور قطع شود همان‌جا می‌گوید.
 - قانون سایت‌ها فقط در ویندوز هست. «سایت‌های ایرانی بدون VPN» و «بستن تبلیغ‌ها» در تنظیمات‌اند.
 
+## لینوکس (آزمایشی)
+
+برای کامپیوترهای ۶۴ بیتی (x86-64) با محیط گرافیکی. نسخه‌ی لینوکس تازه است و فقط روی اوبونتوی گیت‌هاب آزمایش شده؛ اگر مشکلی دیدی، در [Issues](https://github.com/imimz/raha/issues) بنویس.
+
+- **اوبونتو، مینت، دبیان:** فایل `deb` را بگیر و با دوبار کلیک نصب کن، یا در ترمینال:
+
+  ```bash
+  sudo apt install ./Raha-Linux-1.17.0.deb
+  ```
+
+- **توزیع‌های دیگر:** فایل `AppImage` را بگیر، در Properties اجازه‌ی اجرا بده و بازش کن. نصب نمی‌خواهد.
+
+چیزهایی که با ویندوز فرق دارد:
+
+- **تونل** هر بار که رها را باز کنی یک بار رمز مدیر را می‌پرسد. خود رها هیچ‌وقت با دسترسی مدیر اجرا نمی‌شود؛ فقط یک [اسکریپت کوچک](build/linux/raha-tunnel) این اجازه را دارد و هسته را با حساب خودت روشن می‌کند.
+- **پروکسی سیستم** روی GNOME، KDE و میزکارهای شبیه آن‌ها کار می‌کند. روی بقیه «تونل» را انتخاب کن.
+- **برنامه‌های معروف** (دیسکورد، اسپاتیفای و…) در مرورگر از سرور می‌روند. خود برنامه‌شان در لینوکس همیشه به پروکسی میزکار نگاه نمی‌کند؛ آن وقت «تونل برنامه‌ها» را استفاده کن.
+- **حالت ناشناس** فقط منطقه‌ی زمانی را عوض می‌کند، چون لینوکس تنظیم کشور ندارد. رمز مدیر می‌خواهد.
+- **به‌روزرسانی:** AppImage خودش را تازه می‌کند. برای `deb` رها خبر می‌دهد و صفحه‌ی دانلود را باز می‌کند.
+- برنامه‌های Flatpak وقتی باز باشند در فهرست «افزودن برنامه» دیده می‌شوند.
+
 ## پشتیبانی
 
 | | |
@@ -131,6 +153,7 @@ node scripts/get-cores.js   # official sing-box and Xray files, checksum-verifie
 npm start          # run from source
 npm test           # unit + end-to-end tests against local sing-box and Xray servers
 npm run dist       # installer and portable exe in dist/
+npm run dist:linux # on Linux: deb and AppImage in dist/
 ```
 
 The project path must be short (Windows' 260-character limit) for `npm run dist`.
@@ -143,6 +166,9 @@ The project path must be short (Windows' 260-character limit) for `npm run dist`
 | `src/lib/engine.js` | connect, reconnect, crash recovery, latency tests |
 | `src/lib/wg.js`, `warp.js` | WireGuard handshake probe, WARP registration and endpoint scan |
 | `src/lib/sysproxy.js` | Windows proxy, with restore of the previous value |
+| `src/lib/desk.js` | the same for Linux: GNOME's and KDE's proxy settings |
+| `src/lib/tunnel.js`, `build/linux/raha-tunnel` | Linux: the helper that runs as root, started through pkexec; Raha itself never does |
+| `src/lib/linuxapps.js` | Linux: the programs of the start menu, where they live, their icons |
 | `src/lib/disguise.js` | "incognito": time zone and country of the server while connected, and back; on Android `Disguise.java` |
 | `src/lib/zones.js` | main time zone and a place for each country, made by `scripts/zones.js` |
 | `src/lib/selfupdate.js` | finds, downloads and installs new versions of Raha |
@@ -150,9 +176,10 @@ The project path must be short (Windows' 260-character limit) for `npm run dist`
 | `src/lib/sites.js` | the user's site rules, and the proxy script for browsers |
 | `src/lib/updates.js` | rule files and checksum-verified core updates |
 | `src/main.js`, `src/ui/` | Electron shell and interface |
-| `src/lib/lang.js`, `src/lib/lang/` | the languages: Persian texts are the keys, `en.js` holds the English; `test/lang.test.js` finds texts without one |
+| `src/lib/lang.js`, `src/lib/lang/` | the languages: Persian texts are the keys, `en.js` holds the English, `linux.js` what is worded differently on Linux; `test/lang.test.js` finds texts without one |
 | `src/ui/qr.js` | reads and draws QR codes, on Windows and Android |
 | `scripts/smoke.js` | drives the real app and takes screenshots |
+| `scripts/smoke-linux.sh` | the same for the deb and the AppImage, with a real tunnel; only on GitHub |
 | `scripts/update-test.js` | a real update from start to end, with test builds under another name |
 | `scripts/get-cores.js` | downloads the two cores into `resources/core` |
 | `android/web/` | the Android app's pages; `logic.js` uses the same `src/lib` as Windows |
